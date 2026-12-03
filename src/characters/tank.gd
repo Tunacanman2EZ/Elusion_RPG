@@ -444,8 +444,12 @@ func _handle_movement(delta: float) -> void:
 
 
 func _handle_moving(direction: Vector2, delta: float) -> void:
-	# moving counts as activity — reset regen timer
-	_set_active()
+	# WALKING DOES NOT STOP REGENERATION (0.176.5). The owner:
+	# "warrior seems to be the only char that regends while moving". Since
+	# 0.117.0 walking regenerates for every class - player.gd's loop - but
+	# this, the tank's own loop, still called _set_active() here ("moving
+	# counts as activity"), so the tank alone came back only standing still.
+	# Attacking, the aura, dynamite and being hit still stop it.
 
 	# sprint check — duplicated from player.gd because tank overrides
 	# _physics_process entirely with its lerp-based movement

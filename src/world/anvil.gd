@@ -76,6 +76,13 @@ var _is_open: bool = false
 # firepit.gd's _press_claimed_frame for the long version.
 static var _press_claimed_frame: int = -1
 
+# THE FORGE'S ANVIL IS NOT THE SMITH'S (0.176.5). The owner: "holding e on
+# anvil opens craft menu". The tank's Forge stands this same scene in its
+# middle, where holding interact lights the forge and works the hammer
+# (forgerun.gd) - and the first press opened the smith window on top. The
+# Forge sets this false; the smith's anvil in town keeps it.
+var crafts: bool = true
+
 
 # =============================================================================
 # NODE REFERENCES
@@ -112,7 +119,7 @@ func _process(delta: float) -> void:
 		# The window is already up on this anvil. Pressing interact again while
 		# reading it must not open it a second time underneath itself.
 		return
-	if player_in_range == null:
+	if not crafts or player_in_range == null:
 		return
 	if not Input.is_action_just_pressed("interact"):
 		return

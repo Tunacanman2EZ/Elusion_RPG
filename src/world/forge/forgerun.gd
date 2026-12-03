@@ -499,6 +499,14 @@ func _ready() -> void:
 	var props: Node = area.get_node_or_null("ysortworld/interactables") if area != null else null
 	if props != null or area != null:
 		(props if props != null else area).add_child.call_deferred(chest)
+	# ITS ANVIL WORKS, IT DOES NOT CRAFT (0.176.5). The owner: "holding e on
+	# anvil opens craft menu". The middle of the island is the town smith's
+	# anvil scene (buildforge.gd), and its first press opened the smith window
+	# over the forge. Here holding interact is the forge's: lighting it, and
+	# the hammer (_step_anvil()).
+	var forge_anvil: Node = area.get_node_or_null("ysortworld/props/anvil") if area != null else null
+	if forge_anvil != null and "crafts" in forge_anvil:
+		forge_anvil.set("crafts", false)
 	party = PartyScript.new()
 	party.name = "forgeparty"
 	party.set("run", self)

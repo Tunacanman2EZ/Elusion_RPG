@@ -1,6 +1,7 @@
 # testrunner_14.gd - part 14 of the suite (testrunner.gd says how it is
 # split; part 13 passed 255 KB): _test_the_big_field_floor_kept_once,
-# _test_zooming_walks_no_tree, _test_the_ladder_asks_first.
+# _test_zooming_walks_no_tree, _test_the_ladder_asks_first,
+# _test_every_class_regenerates_walking, _test_the_forge_anvil_does_not_craft.
 extends "res://src/tools/testrunner_13.gd"
 
 
@@ -396,3 +397,109 @@ func _test_the_ladder_asks_first() -> void:
 			(node as Node).queue_free()
 	await get_tree().process_frame
 	print("  the ladder asks first, the door says it is locked: done")
+
+
+# =============================================================================
+# EVERY CLASS REGENERATES WALKING (0.176.5)
+# =============================================================================
+# The owner: "warrior seems to be the only char that regends while moving".
+# Measured here before the fix: warrior, mage and healer came back walking;
+# the tank did not - its own loop (tank.gd _handle_moving()) still called
+# _set_active() on every step, the one branch 0.117.0's "walking no longer
+# stops regeneration" never reached (that check read player.gd's loop only).
+# This walks each class's real scene through its own _physics_process.
+func _test_every_class_regenerates_walking() -> void:
+	section("EVERY CLASS REGENERATES WALKING - each class's own loop, walked for three seconds (0.176.5)")
+	var holder := Node2D.new()
+	add_child(holder)
+	holder.global_position = Vector2(-70000, -70000)
+	var came_back: Dictionary = {}
+	for cls in ["warrior", "mage", "healer", "tank"]:
+		var hero: Node2D = (load("res://scene/characters/%s.tscn" % cls) as PackedScene).instantiate()
+		holder.add_child(hero)
+		hero.set_physics_process(false)
+		await get_tree().process_frame
+		hero.set("hp", int(hero.get("max_hp")) / 2)
+		hero.set("mana", int(hero.get("max_mana")) / 2)
+		var hp_was: int = int(hero.get("hp"))
+		var mana_was: int = int(hero.get("mana"))
+		var x_was: float = hero.global_position.x
+		Input.action_press("move_right")
+		for i in 240:
+			hero.call("_physics_process", 1.0 / 80.0)
+		Input.action_release("move_right")
+		came_back[cls] = [int(hero.get("hp")) > hp_was, int(hero.get("mana")) > mana_was,
+			hero.global_position.x > x_was + 1.0]
+		hero.queue_free()
+	for cls in came_back.keys():
+		var said: Array = came_back[cls]
+		check("the %s walks, and its health and mana come back as it does" % cls,
+			bool(said[2]) and bool(said[0]) and bool(said[1]), said)
+	var tank_walk: String = _func_body(_code_src("res://src/characters/tank.gd"), "func _handle_moving(")
+	check("  the tank's own walk calls no _set_active()", tank_walk != "" and not tank_walk.contains("_set_active()"))
+	holder.queue_free()
+	await get_tree().process_frame
+	print("  every class regenerates walking: done")
+
+
+# =============================================================================
+# THE FORGE'S ANVIL DOES NOT CRAFT (0.176.5)
+# =============================================================================
+# The owner: "holding e on anvil opens craft menu". The Forge stands the town
+# smith's anvil scene in its middle, and its first press opened the smith
+# window over the forge, whose own hold lights it and works the hammer. The
+# anvil has `crafts` now; the Forge sets it false.
+func _test_the_forge_anvil_does_not_craft() -> void:
+	section("THE FORGE'S ANVIL DOES NOT CRAFT - the smith's window only in town (0.176.5)")
+	const AnvilScene := preload("res://scene/interactables/anvil.tscn")
+	var stub := GDScript.new()
+	stub.source_code = "extends Node\nvar opened: int = 0\nfunc open_smith(_anvil: Node, _who: Node) -> void:\n\topened += 1\n"
+	stub.reload()
+	var huds: Array = get_tree().get_nodes_in_group(&"hud")
+	for hud in huds:
+		(hud as Node).remove_from_group(&"hud")
+	var fake_hud := Node.new()
+	fake_hud.set_script(stub)
+	fake_hud.add_to_group(&"hud")
+	add_child(fake_hud)
+	var who := Node2D.new()
+	add_child(who)
+	who.global_position = Vector2(-71000, -71000)
+	var anvil: Area2D = AnvilScene.instantiate()
+	add_child(anvil)
+	anvil.global_position = who.global_position
+	await get_tree().process_frame
+	anvil.set("spawn_timer", 0.0)
+	anvil.set("player_in_range", who)
+	anvil.set("crafts", false)
+	Input.action_press("interact")
+	anvil.call("_process", 0.016)
+	Input.action_release("interact")
+	check("an anvil that does not craft opens nothing on interact",
+		int(fake_hud.get("opened")) == 0 and not bool(anvil.get("_is_open")))
+	await get_tree().process_frame
+	anvil.set("crafts", true)
+	Input.action_press("interact")
+	anvil.call("_process", 0.016)
+	Input.action_release("interact")
+	check("  the smith's anvil still opens its window (the case is real)",
+		int(fake_hud.get("opened")) == 1 and bool(anvil.get("_is_open")), fake_hud.get("opened"))
+
+	var forge: Node = (load("res://scene/forge.tscn") as PackedScene).instantiate()
+	var in_forge: Node = forge.get_node_or_null("ysortworld/props/anvil")
+	check("  the Forge's anvil is that scene, at ysortworld/props/anvil",
+		in_forge != null and in_forge.get_script() != null
+		and (in_forge.get_script() as Script).resource_path == "res://src/world/anvil.gd")
+	forge.free()
+	var run_ready: String = _func_body(_code_src("res://src/world/forge/forgerun.gd"), "func _ready(")
+	check("  and the Forge switches its crafting off as it starts",
+		run_ready.contains("area.get_node_or_null(\"ysortworld/props/anvil\")") and run_ready.contains("forge_anvil.set(\"crafts\", false)"))
+
+	for node in [anvil, who, fake_hud]:
+		if is_instance_valid(node):
+			(node as Node).queue_free()
+	for hud in huds:
+		if is_instance_valid(hud):
+			(hud as Node).add_to_group(&"hud")
+	await get_tree().process_frame
+	print("  the Forge's anvil does not craft: done")

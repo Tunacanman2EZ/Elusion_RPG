@@ -4821,7 +4821,13 @@ a bag of coins was walk up, interact, interact.
   `_set_active()`, so the idle wait runs while you walk to the next fight;
   attacking, casting and being hit still reset it. Stamina still waits while
   `_is_sprinting`. The server's heal check allows it: regeneration is what it
-  allows for.
+  allows for. **Not the tank, until 0.176.5** - the owner: "warrior seems to
+  be the only char that regends while moving". tank.gd's own loop
+  (`_handle_moving()`) still called `_set_active()` on every step, and the
+  check here read player.gd's loop only. Walked through each class's real
+  `_physics_process` for three seconds: warrior, mage and healer came back,
+  the tank did not. Fixed; `_test_every_class_regenerates_walking()`
+  (testrunner_14) walks all four.
 - **Sprint drains 8 a second** (`sprint_stamina_drain_per_sec`, was 15).
 - **Hold to attack on a desktop** (`_poll_attack_pressed()`): the attack
   action or the left button held swings again whenever the swing is ready,
@@ -12993,7 +12999,7 @@ drawn. `assetlicense.md` lists the new folders.
 | numbers | `GameConstants.TEMPER_*`, `CERTIFICATIONS`, `PATRON_TITLES`, `DONATION_MINIMUM` | the smith, the four ranks, the patron titles |
 | recipes | `src/ui/cooking/cookingscreen.gd` | the Fish / Recipes tabs |
 | buffs | `src/systems/foodbuff.gd` (autoload `FoodBuff`) | the one meal in force, on player.gd's numbers and the HUD |
-| the smith | `src/world/anvil.gd`, `scene/interactables/anvil.tscn`, `src/ui/smith/smithscreen.gd` | the anvil right of the shop; Temper and Royal Certification |
+| the smith | `src/world/anvil.gd`, `scene/interactables/anvil.tscn`, `src/ui/smith/smithscreen.gd` | the anvil right of the shop; Temper and Royal Certification. The Forge stands the same scene in its middle with `crafts` false (0.176.5, forgerun.gd `_ready()`): the owner, "holding e on anvil opens craft menu" - there interact is the forge's |
 | patronage | `src/ui/kingdom/kingdomboard.gd` | Donate, titles on the board |
 | live rules | `src/systems/economyrules.gd` (autoload `EconomyRules`) | the server's economy numbers, for the shop's prices |
 | GM panel | `src/ui/owner/economytab.gd`, `goldflowchart.gd` | Gold flow, Rules, Canary |
