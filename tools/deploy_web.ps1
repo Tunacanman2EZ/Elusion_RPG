@@ -37,7 +37,8 @@ param(
     [switch]$DryRun,
     [switch]$Force,
     [switch]$Full,
-    [string]$Server = "root@159.65.67.51",
+    # By name, never the address: the repository is public (ship.ps1 does the same).
+    [string]$Server = "root@api.elusionrpg.com",
     [string]$Site = "https://play.elusionrpg.com/",
     [string]$Godot = $env:GODOT
 )
