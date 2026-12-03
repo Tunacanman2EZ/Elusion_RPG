@@ -156,7 +156,8 @@ func _test_a_phone_stays_cool_and_unburnt() -> void:
 		[rested, rest_fps, veil_up, words_up, words_on_screen])
 	check("  its words move every %d seconds - words that never move are the one thing that could burn in" % roundi(SettingsScript.REST_WORDS_MOVE),
 		moved_at > now - 500, [first_spot, moved_at, now])
-	Settings._input(finger)
+	# Through the window's own input (0.176.6), where every person is heard.
+	Settings.call("_on_window_input", finger)
 	var woke: bool = not Settings.is_resting()
 	var veil_gone: bool = veil != null and (is_equal_approx(float(Settings.get_value("brightness")), 1.0) == not (veil.get_parent() as CanvasLayer).visible)
 	var words_gone: bool = words != null and not words.visible

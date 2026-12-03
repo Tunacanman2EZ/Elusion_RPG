@@ -1272,6 +1272,15 @@ func _test_ready_first() -> void:
 	check("the Forge: standing at the anvil lights nothing while the panel is up; Start, and it lights - and its line says Ready",
 		cold and int(forge_asks.get("state")) == ForgeRun.State.COUNTDOWN and int((forge_asks.call("my_line") as Array)[3]) == 1
 		and int((forge_asks.call("my_line") as Array).size()) == 4, [cold, forge_asks.get("state")])
+	# ONLY ON THE WAY IN (0.176.6): the owner, "fix forge panel" - it came
+	# back over the island after every run.
+	forge_asks.set("state", ForgeRun.State.RUNNING)
+	forge_asks.call("_lobby")
+	forge_asks.set("state", ForgeRun.State.WAITING)
+	forge_asks.call("_lobby")
+	check("  after a run, no panel: the gate stays open, and the anvil lights again",
+		bool(forge_asks.get("gate_open")) and not bool((forge_asks.get("ready_panel") as CanvasLayer).visible),
+		[forge_asks.get("gate_open"), (forge_asks.get("ready_panel") as CanvasLayer).visible])
 	(made[0] as Node).queue_free()
 
 	# ---- THE DESCENT: both doors shut until Start ----

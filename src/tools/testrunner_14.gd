@@ -1,7 +1,8 @@
 # testrunner_14.gd - part 14 of the suite (testrunner.gd says how it is
 # split; part 13 passed 255 KB): _test_the_big_field_floor_kept_once,
 # _test_zooming_walks_no_tree, _test_the_ladder_asks_first,
-# _test_every_class_regenerates_walking, _test_the_forge_anvil_does_not_craft.
+# _test_every_class_regenerates_walking, _test_the_forge_anvil_does_not_craft,
+# _test_a_swallowed_key_still_counts, _test_a_rattled_bumper_freezes.
 extends "res://src/tools/testrunner_13.gd"
 
 
@@ -503,3 +504,158 @@ func _test_the_forge_anvil_does_not_craft() -> void:
 			(hud as Node).add_to_group(&"hud")
 	await get_tree().process_frame
 	print("  the Forge's anvil does not craft: done")
+
+
+# =============================================================================
+# A SWALLOWED KEY STILL WAKES THE SCREEN (0.176.6)
+# =============================================================================
+# The owner, playing pinball on the keys: "the game went into sleep mode while
+# playing". pinballscreen.gd takes every key in _input and marks it handled,
+# and Settings - an autoload, first among the root's children - gets _input
+# last, so two minutes of flippers looked like nobody. Settings listens to the
+# root window's window_input now, which comes before any node can swallow it.
+# Driven here with real events through Input.parse_input_event().
+func _test_a_swallowed_key_still_counts() -> void:
+	section("A SWALLOWED KEY STILL COUNTS - the screen rests for nobody, not for a pinball player (0.176.6)")
+	var eater_script := GDScript.new()
+	eater_script.source_code = "extends Node\nfunc _input(event: InputEvent) -> void:\n\tif event is InputEventKey:\n\t\tget_viewport().set_input_as_handled()\n"
+	eater_script.reload()
+	var eater := Node.new()
+	eater.set_script(eater_script)
+	add_child(eater)
+	await get_tree().process_frame
+	var long_ago: int = Time.get_ticks_msec() - 100000
+	Settings.set("_last_input_msec", long_ago)
+	var press := InputEventKey.new()
+	press.keycode = KEY_Z
+	press.physical_keycode = KEY_Z
+	press.pressed = true
+	Input.parse_input_event(press)
+	await get_tree().process_frame
+	var release := InputEventKey.new()
+	release.keycode = KEY_Z
+	release.physical_keycode = KEY_Z
+	Input.parse_input_event(release)
+	await get_tree().process_frame
+	var heard_at: int = int(Settings.get("_last_input_msec"))
+	check("a key a screen swallows (as pinball's flippers are) still tells the game a person is here",
+		heard_at > long_ago + 50000, [long_ago, heard_at])
+	check("  through the root window's window_input",
+		get_tree().root.window_input.is_connected(Callable(Settings, "_on_window_input")))
+	var settings_src: String = _code_src("res://src/systems/settings.gd")
+	check("  and the pinball screen is one that swallows keys (the case is real)",
+		_code_src("res://src/world/pinball/pinballscreen.gd").contains("get_viewport().set_input_as_handled()")
+		and settings_src.contains("func _on_window_input("))
+	Settings.note_input()
+	eater.queue_free()
+	await get_tree().process_frame
+	print("  a swallowed key still counts: done")
+
+
+# =============================================================================
+# A RATTLED BALL FREEZES THE BUMPERS, THEN THEY THAW (0.176.6)
+# =============================================================================
+# The owner: "bumpers in pinball need to stop bumping after 3 taps to prevent
+# ball from getting stuck on bumpers", then "perhaps they can freeze after 3
+# hits then defrost". Before, of 132 balls dropped round the 11 bumpers the
+# worst rattled 11 kicks in a row - bumper to bumper across a cluster, so
+# counting each bumper's own hits barely helped (11 still). The ball counts
+# its taps now; from the third in a rattle, every bumper it touches ices
+# over for FREEZE_SECONDS, and thaws after. The drops below are that probe's
+# five worst, replayed exactly (the same seeded draws), with and without.
+const _RATTLE_SEED := 11
+const _RATTLE_TRIES := 12
+const _RATTLE_WORST := [[8, 9], [1, 11], [4, 9], [1, 0], [6, 4]]
+
+func _test_a_rattled_bumper_freezes() -> void:
+	section("A RATTLED BALL FREEZES THE BUMPERS, THEN THEY THAW - no ball kept on the bumpers (0.176.6)")
+	const Run := preload("res://src/world/pinball/pinballrun.gd")
+	var run = Run.new()
+	run.headless = true
+	run.seed_now = 7
+	add_child(run)
+	# ---- one bumper, by hand ----
+	var bumper: Dictionary = run.bumpers[8]
+	var ball: Dictionary = run.balls[0]
+	ball["held"] = false
+	var kicks: Array = []
+	for i in 4:
+		bumper["cool"] = 0.0
+		ball["p"] = (bumper["p"] as Vector2) + Vector2(0, -35)
+		ball["v"] = Vector2(0, 200)
+		var scored: int = int(run.stats["bumpers"])
+		run._hit_bumpers(ball)
+		kicks.append([int(run.stats["bumpers"]) - scored, snappedf((ball["v"] as Vector2).y, 1.0)])
+	check("three quick taps kick and score; the third freezes it; the fourth is a dead bounce, nothing scored",
+		int(kicks[0][0]) == 1 and int(kicks[2][0]) == 1 and int(kicks[3][0]) == 0
+		and float(kicks[2][1]) < -Run.BUMPER_KICK + 1.0 and float(kicks[3][1]) > -Run.BUMPER_KICK * 0.5
+		and run.frozen(bumper) and int(run.stats["frozen"]) == 1, kicks)
+	var other: Dictionary = run.bumpers[10]
+	other["cool"] = 0.0
+	ball["p"] = (other["p"] as Vector2) + Vector2(0, -35)
+	ball["v"] = Vector2(0, 200)
+	run._hit_bumpers(ball)
+	check("  and a different bumper the rattling ball reaches ices before it can kick",
+		run.frozen(other) and (ball["v"] as Vector2).y > -Run.BUMPER_KICK * 0.5, ball["v"])
+	check("  it looks iced while frozen", is_equal_approx(run.ice_share(bumper), 1.0))
+	ball["held"] = true
+	run.step_frames(int(Run.FREEZE_SECONDS * Run.FPS * 0.8))
+	var thawing: float = run.ice_share(bumper)
+	run.step_frames(int(Run.FREEZE_SECONDS * Run.FPS * 0.25))
+	check("  and thaws: the ice fades over the last of its time, then it kicks again",
+		thawing > 0.0 and thawing < 1.0 and not run.frozen(bumper) and run.ice_share(bumper) == 0.0, [thawing])
+	ball["held"] = false
+	for i in 4:
+		bumper["cool"] = 0.0
+		ball["since_bump"] = Run.BUMPER_RATTLE + 0.5
+		ball["p"] = (bumper["p"] as Vector2) + Vector2(0, -35)
+		ball["v"] = Vector2(0, 200)
+		run._hit_bumpers(ball)
+	check("  taps further apart than a rattle never freeze it", not run.frozen(bumper))
+	run.free()
+
+	# ---- the probe's five worst drops, replayed ----
+	var worst: Array = []
+	for freezing in [false, true]:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = _RATTLE_SEED
+		var longest: int = 0
+		for bi in 11:
+			for t in _RATTLE_TRIES:
+				var ang: float = rng.randf() * TAU
+				var reach: float = rng.randf_range(42.0, 90.0)
+				var vx: float = rng.randf_range(-300, 300)
+				var vy: float = rng.randf_range(-300, 300)
+				if not _RATTLE_WORST.has([bi, t]):
+					continue
+				var table = Run.new()
+				table.headless = true
+				table.seed_now = 7
+				add_child(table)
+				var tb: Dictionary = table.balls[0]
+				tb["held"] = false
+				tb["p"] = (table.bumpers[bi]["p"] as Vector2) + Vector2(cos(ang), sin(ang)) * reach
+				tb["v"] = Vector2(vx, vy)
+				var was: int = int(table.stats["bumpers"])
+				var in_a_row: int = 0
+				var quiet_frames: int = 0
+				for f in 600:
+					if not freezing:
+						tb["rattle"] = 0
+					table.step_frames(1)
+					var now: int = int(table.stats["bumpers"])
+					if now > was:
+						in_a_row += now - was
+						quiet_frames = 0
+					else:
+						quiet_frames += 1
+						if quiet_frames > int(Run.BUMPER_RATTLE * Run.FPS):
+							in_a_row = 0
+					longest = maxi(longest, in_a_row)
+					was = now
+				table.free()
+		worst.append(longest)
+	check("the probe's worst drops: %d kicks in a row with no freezing, at most %d now" % [int(worst[0]), Run.FREEZE_AFTER + 1],
+		int(worst[0]) >= 9 and int(worst[1]) <= Run.FREEZE_AFTER + 1, worst)
+	await get_tree().process_frame
+	print("  a rattled ball freezes the bumpers: done")

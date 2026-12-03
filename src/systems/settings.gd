@@ -481,8 +481,8 @@ func _notification(what: int) -> void:
 #     (the player's poll runs after the first physics_frame signal of a step).
 
 func _input(event: InputEvent) -> void:
-	if is_a_person(event):
-		note_input()
+	# A person is heard by _on_window_input() (0.176.6), not here: an autoload
+	# is the last to get _input, after any screen that swallows its keys.
 	var click := event as InputEventMouseButton
 	if click == null or not click.pressed or click.button_index != MOUSE_BUTTON_RIGHT:
 		return
@@ -1443,6 +1443,23 @@ func _start_rest_watch() -> void:
 	add_child(_rest_timer)
 	_rest_timer.timeout.connect(check_rest)
 	_rest_timer.start()
+	# EVERY KEY, EVEN ONE A SCREEN SWALLOWS (0.176.6). The owner, playing
+	# pinball on the keys: "the game went into sleep mode while playing". A
+	# minigame screen takes its keys in _input and marks them handled
+	# (pinballscreen.gd, crownfallscreen.gd, clothscreen.gd, magestandscreen.gd,
+	# healerrunscreen.gd), and this autoload, first among the root's children,
+	# gets _input last - so it heard none of them, and two minutes of flippers
+	# rested the screen. The window's own window_input is emitted before any
+	# node sees the event, handled or not (measured on 4.7.2: 6 of 6 heard,
+	# against 0 of 6 by an _input after a node that swallowed them).
+	var window: Window = get_tree().root if is_inside_tree() else null
+	if window != null and not window.window_input.is_connected(_on_window_input):
+		window.window_input.connect(_on_window_input)
+
+
+func _on_window_input(event: InputEvent) -> void:
+	if is_a_person(event):
+		note_input()
 
 
 func check_rest() -> void:

@@ -181,7 +181,10 @@ const START_HOLD := 1.0
 # opens only once all are ready"). Waiting, the panel is up and the anvil
 # will not light; Start alone, or everyone here Ready (forgeparty.gd
 # ready_of(), the fourth number of each "me"), opens the gate (gate_open):
-# the panel goes and the anvil lights as it did. After a run, it asks again.
+# the panel goes and the anvil lights as it did. ONLY ON THE WAY IN
+# (0.176.6): it asked again after every run, and covered the island just as
+# the run ended - the owner, "fix forge panel", as the Endless's was fixed in
+# 0.176.4. The gate stays open; to go again, stand at the anvil.
 # `asks_ready` false is the suite's way to play as before.
 const READY_SUBTITLE := "The lava always wins. Hold the island as long as you can."
 const READY_KEYS := ["Heat", "Lava", "Gear", "Sprites", "The light", "The end", "Start"]
@@ -1741,12 +1744,12 @@ func open_gate() -> void:
 
 
 func _lobby() -> void:
-	"""Waiting: the panel up until the gate opens; anything else, and the
-	next wait asks again."""
+	"""Waiting: the panel up until the gate opens. Once open it stays open
+	(0.176.6): a run, and the wait after it, never put the panel back - only
+	arriving does."""
 	if ready_panel == null:
 		return
 	if state != State.WAITING:
-		gate_open = false
 		ready_panel.set("said_ready", false)
 		ready_panel.visible = false
 		return

@@ -12276,7 +12276,16 @@ options".
 - **Screen rest** (`screen_rest`, on by default): after `REST_AFTER` (120 s)
   with no key, click, touch, mouse movement or stick, the veil drops to
   `REST_DIM` (0.82) and the game draws `BACKGROUND_FPS`; the next input wakes
-  it at once (`Settings._input()` -> `note_input()`). The game goes on
+  it at once (`Settings._on_window_input()` -> `note_input()`). **Heard on the
+  root window's `window_input`, not in `_input` (0.176.6)** - the owner,
+  playing pinball on the keys: "the game went into sleep mode while playing".
+  A minigame screen takes its keys in `_input` and marks them handled
+  (pinball, crownfall, cloth, the Mage's Stand, the Healer's Run), and an
+  autoload gets `_input` last, so Settings heard none and two minutes of
+  flippers rested the screen. `window_input` is emitted before any node sees
+  the event (measured on 4.7.2: 6 of 6, against 0 of 6 for an `_input` after a
+  node that swallowed them). `_test_a_swallowed_key_still_counts()`
+  (testrunner_14). The game goes on
   underneath - it dims, never pauses. The words on it move every
   `REST_WORDS_MOVE` seconds so they cannot burn in. A gap of more than 5 s
   between two of the one-second checks is the browser stopping the game, not
@@ -14992,8 +15001,9 @@ with the same idea", then "we need healers run tanks and warriors and arena"
   corridor after every run, and covered the player, the chest and its
   "Grab your loot" arrow just when they mattered (the owner: "this popped
   up after i died", "i think should only see upon entry"). Its gate stays
-  open once opened; to go again, walk through the door. The Forge and the
-  Descent still ask after a run.
+  open once opened; to go again, walk through the door. **The Forge too since
+  0.176.6** (the owner: "fix forge panel") - to go again, stand at the anvil.
+  The Descent still asks after a run.
 - **Ready on the wire**: the Endless's "me" fifth number, the Forge's
   fourth, the Descent's fifth (the server already passes eight). A game
   from before 0.161.0 sends none: its party's `_members` line gets 1 there,
@@ -16182,6 +16192,33 @@ this one.
   with no request), `_test_the_table_on_a_phone()`,
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
+
+### A rattled ball freezes the bumpers, then they thaw (0.176.6)
+
+The owner, 2 Dec, with a video: "bumpers in pinball need to stop bumping
+after 3 taps to prevent ball from getting stuck on bumpers", then "perhaps
+they can freeze after 3 hits then defrost". Measured first: of 132 balls
+dropped round the 11 bumpers (seeded, 10 s each), the worst rattled 11 kicks
+in a row, 8 drops 5 or more - bumper to bumper across a cluster, so one
+bumper alone was hit about once a second. Counting each bumper's own hits
+(the first try) stopped almost none: still 11.
+
+- **The ball counts its taps** (pinballrun.gd `_count_rattle()`): every kick
+  is a tap, scored or not; each within `BUMPER_RATTLE` (0.75 s) of the
+  ball's last bumper is the same rattle (`ball["rattle"]`,
+  `ball["since_bump"]`, timed in the ball's step). Its `FREEZE_AFTER`-th
+  (3rd) ices the bumper it kicked off (`_freeze()`), and while the rattle
+  lasts any other bumper it touches ices **before** it can kick - no fourth.
+- **Frozen** (`frozen()`, `b["frozen"]` counting down `FREEZE_SECONDS`, 2):
+  no kick, nothing scored, the ball comes off at `FROZEN_BOUNCE` (0.45) of
+  its speed, so gravity takes it out; "FROZEN" and an ice burst once.
+- **The look** (`ice_share()`): body, light and floor ring lerp to `ICE_LOOK`
+  and the gem on top swaps to the ice land's (`pack["ess_ice"]`) while more
+  than half iced; it thaws over the last `THAW_SHARE` (0.4) of its time.
+- After: the same 132 drops, worst 4 in a row, none 5 or more.
+  `_test_a_rattled_bumper_freezes()` (testrunner_14) replays the probe's
+  five worst drops exactly (same seeded draws), with freezing off (11) and
+  on (at most 4). `stats["frozen"]` counts them.
 
 ### The Minigames card is a grid (0.168.1)
 

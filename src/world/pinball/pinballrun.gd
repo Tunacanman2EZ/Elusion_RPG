@@ -52,6 +52,26 @@ const UP := -0.47
 const WALL_BOUNCE := 0.4
 const FLIP_BOUNCE := 0.25
 const BUMPER_KICK := 560.0
+# A BUMPER FREEZES (0.176.6). The owner: "bumpers in pinball need to stop
+# bumping after 3 taps to prevent ball from getting stuck on bumpers", then
+# "perhaps they can freeze after 3 hits then defrost". Measured before: of
+# 132 balls dropped round the 11 bumpers, the worst rattled 11 bumper hits
+# in a row, never more than BUMPER_RATTLE apart - from bumper to bumper
+# across a cluster, so one bumper alone was hit about once a second, and
+# counting each bumper's own hits stopped almost none (11 still). So the
+# BALL counts its taps: its FREEZE_AFTER-th in a rattle (each within
+# BUMPER_RATTLE of its last bumper) ices that bumper, and any other it
+# touches while the rattle lasts ices before it can kick, for
+# FREEZE_SECONDS - no kick, no score, and the ball comes off at FROZEN_BOUNCE
+# of its speed, so gravity takes it out of the cluster. A bumper thaws back
+# to its land's colour as its time runs out.
+const FREEZE_AFTER := 3
+const BUMPER_RATTLE := 0.75
+const FREEZE_SECONDS := 2.0
+const FROZEN_BOUNCE := 0.45
+# A frozen bumper's colour, and the last share of FREEZE_SECONDS it thaws over.
+const ICE_LOOK := Color(0.6, 0.88, 1.0)
+const THAW_SHARE := 0.4
 const SLING_KICK := 450.0
 const EYE_R := 60.0
 const EYE_HP := 2
@@ -848,6 +868,7 @@ func _advance() -> void:
 	for b in bumpers:
 		b["flash"] = maxf(0.0, b["flash"] - k * 4.0)
 		b["cool"] = maxf(0.0, b["cool"] - k)
+		b["frozen"] = maxf(0.0, float(b.get("frozen", 0.0)) - k)
 	for e in eyes:
 		e["flash"] = maxf(0.0, e["flash"] - k * 2.5)
 		e["cool"] = maxf(0.0, e["cool"] - k)
@@ -966,6 +987,7 @@ func _step_ball(ball: Dictionary, dt: float) -> void:
 	ball["v"] = v
 	ball["p"] += v * dt
 	ball["lane"] = maxf(0.0, float(ball["lane"]) - dt)
+	ball["since_bump"] = float(ball.get("since_bump", 99.0)) + dt
 	_hit_walls(ball)
 	_hit_bumpers(ball)
 	_hit_targets(ball)
@@ -1346,9 +1368,24 @@ func _hit_bumpers(ball: Dictionary) -> void:
 		ball["p"] = b["p"] + n * reach
 		var v: Vector2 = ball["v"]
 		var vn: float = v.dot(n)
+		# Past its FREEZE_AFTER-th tap in a rattle, a bumper ices over before
+		# it can kick: the ball never gets a fourth.
+		if not frozen(b) and int(ball.get("rattle", 0)) >= FREEZE_AFTER \
+				and float(ball.get("since_bump", 99.0)) <= BUMPER_RATTLE:
+			_freeze(b)
+		if frozen(b):
+			# Iced over: a dead bounce, no kick and nothing scored - and the
+			# ball is still rattling among the bumpers.
+			if vn < 0.0:
+				v -= n * vn * (1.0 + FROZEN_BOUNCE)
+			ball["v"] = v
+			ball["since_bump"] = 0.0
+			continue
 		if vn < 0.0:
 			v -= n * vn * 1.6
 		ball["v"] = v + n * BUMPER_KICK
+		# Every kick is a tap, scored or not (a second touch inside `cool`).
+		_count_rattle(b, ball)
 		if b["cool"] > 0.0:
 			continue
 		b["cool"] = 0.08
@@ -1366,6 +1403,35 @@ func _hit_bumpers(ball: Dictionary) -> void:
 				_react(kind, b)
 		ball["land"] = land
 		ball["tint"] = COLOURS[land]
+
+
+func frozen(b: Dictionary) -> bool:
+	return float(b.get("frozen", 0.0)) > 0.0
+
+
+func ice_share(b: Dictionary) -> float:
+	"""How iced it looks: whole while frozen, fading over the last THAW_SHARE
+	of FREEZE_SECONDS - the defrost."""
+	var left: float = float(b.get("frozen", 0.0))
+	return clampf(left / (FREEZE_SECONDS * THAW_SHARE), 0.0, 1.0)
+
+
+func _count_rattle(b: Dictionary, ball: Dictionary) -> void:
+	"""One more tap for this ball: its FREEZE_AFTER-th in a rattle ices the
+	bumper it just kicked off."""
+	var hits: int = int(ball.get("rattle", 0)) + 1 if float(ball.get("since_bump", 99.0)) <= BUMPER_RATTLE else 1
+	ball["since_bump"] = 0.0
+	ball["rattle"] = hits
+	if hits >= FREEZE_AFTER:
+		_freeze(b)
+
+
+func _freeze(b: Dictionary) -> void:
+	b["frozen"] = FREEZE_SECONDS
+	stats["frozen"] += 1
+	_burst(b["p"], COLOURS["ice"], 14)
+	if not quiet:
+		popups.append({"p": (b["p"] as Vector2) + Vector2(0, -70), "text": "FROZEN", "life": 0.9, "c": COLOURS["ice"].lightened(0.3)})
 
 
 func _reaction(a: String, b: String) -> String:
@@ -3396,7 +3462,21 @@ func _sync_world() -> void:
 	for b in bumpers:
 		var f: float = b["flash"]
 		(b["light"] as OmniLight3D).light_energy = 0.35 + 3.0 * f
-		((b["body"] as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = 0.3 + 2.2 * f
+		var body_mat: StandardMaterial3D = (b["body"] as MeshInstance3D).material_override as StandardMaterial3D
+		body_mat.emission_energy_multiplier = 0.3 + 2.2 * f
+		# FROZEN (0.176.6): white-blue ice, thawing back to its land's colour.
+		var ice: float = ice_share(b)
+		var own: Color = COLOURS[b["el"]]
+		var bumper_look: Color = own.lerp(ICE_LOOK, ice) if ice > 0.0 else own
+		if body_mat.albedo_color != bumper_look:
+			body_mat.albedo_color = bumper_look
+			body_mat.emission = bumper_look
+			(b["light"] as OmniLight3D).light_color = bumper_look
+		# The gem on top is what the camera sees: the ice land's while frozen,
+		# its own again once half thawed.
+		var gem: Texture2D = pack["ess_ice"] if ice > 0.5 else pack["ess_" + str(b["el"])]
+		if (b["ess"] as Sprite3D).texture != gem:
+			(b["ess"] as Sprite3D).texture = gem
 		(b["cap"] as MeshInstance3D).position.y = height_at((b["p"] as Vector2).y) + 0.265 - 0.05 * f
 		(b["ess"] as Sprite3D).position = _w(b["p"], height_at((b["p"] as Vector2).y) + 0.293 - 0.05 * f)
 	for i in targets.size():
@@ -3969,7 +4049,8 @@ func _paint_moving(fl: int, node: Node2D) -> void:
 		_paint_kicks()
 	for b in bumpers:
 		if _in_band(b["p"]):
-			cv.draw_circle(b["p"], float(b["r"]) + 20.0, Color(COLOURS[b["el"]], 0.22 + 0.5 * float(b["flash"])))
+			var ring: Color = (COLOURS[b["el"]] as Color).lerp(ICE_LOOK, ice_share(b))
+			cv.draw_circle(b["p"], float(b["r"]) + 20.0, Color(ring, 0.22 + 0.5 * float(b["flash"])))
 	for tg in targets:
 		var r: Rect2 = tg["rect"]
 		if not _in_band(r.get_center()):
@@ -4546,7 +4627,7 @@ func _reset_new() -> void:
 	gate = {"hp": GATE_HP, "open": false, "flash": 0.0, "hit_t": -9.0, "fall_t": -9.0, "rebuild": -1.0}
 	siege = {}
 	for k in ["spins", "skels", "skel_banks", "magnet", "trips", "spirit", "wire", "well", "gate_hits", "gate_down",
-			"siege", "siege_won", "relit", "lanes", "lane_ups", "stalks"]:
+			"siege", "siege_won", "relit", "lanes", "lane_ups", "stalks", "frozen"]:
 		stats[k] = 0
 	# the caged spirit's lane
 	_wall(Vector2(CAGE_X - 30.0, CAGE_TOP), Vector2(CAGE_X - 30.0, CAGE_MOUTH))
