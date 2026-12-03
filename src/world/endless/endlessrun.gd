@@ -69,8 +69,12 @@ const PartyScript := preload("res://src/world/endless/endlessparty.gd")
 # and the door shut (lock()); Start alone, or everyone here Ready
 # (endlessparty.gd ready_of(), the fifth number of each "me"), opens the
 # gate (gate_open): the panel goes, the door is the door again, and the run
-# starts as it did - through it. Back to the corridor after a run, it asks
-# again. Not in the Testing Ground; `asks_ready` false is the suite's way to
+# starts as it did - through it. ONLY ON THE WAY IN (0.176.4): it asked again
+# back in the corridor after every run, and there it covered the player, the
+# chest and its "Grab your loot" arrow just when they mattered - the owner,
+# after a fall: "this popped up after i died", "i think should only see upon
+# entry". Now the gate stays open after a run; to go again, walk through the
+# door. Not in the Testing Ground; `asks_ready` false is the suite's way to
 # play as before.
 const ReadyPanel := preload("res://src/ui/minigames/readypanel.gd")
 const READY_SUBTITLE := "Hold the arena against a horde that never ends."
@@ -826,11 +830,11 @@ func open_gate() -> void:
 
 func _lobby() -> void:
 	"""Waiting in the corridor: the panel up and the door shut until the gate
-	opens; anything else, and the next wait asks again."""
+	opens. Once open it stays open (0.176.4): a run, and the corridor after
+	it, never put the panel back - only arriving does."""
 	if ready_panel == null:
 		return
 	if state != State.WAITING:
-		gate_open = false
 		ready_panel.set("said_ready", false)
 		ready_panel.visible = false
 		return

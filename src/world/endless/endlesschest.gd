@@ -28,10 +28,17 @@
 # chest after death and has an arrow saying grab loot from chest". While it
 # holds something, shut, and you stand in the corridor (`corridor`, set by
 # endlessrun.gd), a gold arrow bobs over it saying so (`beckon`: drawn as the
-# map's own arrow is, a triangle outlined in black). And the ladder up waits
-# once (holds_ladder(), the "ladder_guard" group ladder.gd asks): step on it
-# with loot here and it says so; step on it again and it goes. The next Go
-# empties the chest.
+# map's own arrow is, a triangle outlined in black). The next Go empties the
+# chest.
+#
+# THE LADDER ASKS FIRST (0.176.4). The owner, after walking up it by accident
+# at stage 18 with his loot still in here: "lets just add the confirmation to
+# the ladder so player cant leave on accident". It asked once, by a line over
+# the player's head (0.94.1), and the next step went. Now every step on it
+# holds the player (holds_ladder(), the "ladder_guard" group ladder.gd asks)
+# and puts up the HUD's "Leave the Endless?" card (leaveprompt.gd) - with
+# what the chest holds, when it holds anything - and only its Leave button
+# makes the trip.
 #
 # THE FORGE'S TOO (0.120.0): forgerun.gd makes one beside the island's arrival
 # with `game` "forge" - every fire sprite slain pays into it - and points its
@@ -47,6 +54,9 @@ const GAME := "endless"
 const CHEST_CELLS := 36
 const CHEST_COLUMNS := 6
 const TITLE := "Your chest"
+const LeavePrompt := preload("res://src/ui/minigames/leaveprompt.gd")
+# Where the ladder's card says you would be leaving, by `game`.
+const PLACES := {"endless": "the Endless", "forge": "the Forge"}
 # How long after the area loads the key is ignored (the bank chest's reason: a
 # key still held from the last scene).
 const SPAWN_GRACE := 0.4
@@ -81,8 +91,9 @@ var corridor: Rect2 = Rect2()
 var beckon: Node2D = null
 var beckon_label: Label = null
 var _bob: float = 0.0
-# The ladder has said once that the chest holds loot (holds_ladder()).
-var _ladder_warned: bool = false
+# The card the ladder's question goes on: the HUD's (leaveprompt.gd on()),
+# or the suite's.
+var prompt: Node = null
 
 var anim: AnimatedSprite2D = null
 var count_label: Label = null
@@ -215,15 +226,24 @@ func _tick_beckon(delta: float) -> void:
 		beckon.position = Vector2(0, BECKON_Y + roundf(sin(_bob) * BECKON_BOB))
 
 
-func holds_ladder(_ladder: Node, body: Node) -> bool:
-	"""ladder.gd asks before it takes a player up: with loot here, the first
-	step on it says so and stays; the next goes."""
-	if used <= 0 or _ladder_warned:
-		return false
-	_ladder_warned = true
-	if body != null and body.has_method("show_notice"):
-		body.call("show_notice", "Your chest holds %d - grab it first. Step on the ladder again to leave it." % used)
+func holds_ladder(ladder: Node, body: Node) -> bool:
+	"""ladder.gd asks before it takes a player up: every step on it stays,
+	and the card asks "Leave the Endless?" - its Leave calls the ladder's
+	leave(). With no card to ask on, the line over the head says it, and
+	the player still stays: nobody leaves without answering."""
+	var words: String = leave_words()
+	var card: Node = prompt
+	if card == null and is_inside_tree():
+		card = LeavePrompt.on(get_tree().get_first_node_in_group("hud"))
+	if card != null and card.has_method("ask"):
+		card.call("ask", words, ladder, body)
+	elif body != null and body.has_method("show_notice"):
+		body.call("show_notice", words)
 	return true
+
+
+func leave_words() -> String:
+	return LeavePrompt.words_for(str(PLACES.get(game, "here")), used)
 
 
 func _process(delta: float) -> void:
@@ -325,9 +345,6 @@ func note_win(data: Dictionary) -> void:
 
 
 func note_used(cells: int) -> void:
-	if maxi(0, cells) != used:
-		# Something new to say on the ladder.
-		_ladder_warned = false
 	used = maxi(0, cells)
 	if count_label != null:
 		count_label.text = "×%d" % used

@@ -2343,7 +2343,14 @@ day starts when you press Go; and "the door needs to be 1 way entry also".
   to a body moving down onto it - in from the corridor, never back out of
   the arena, open or shut. Half way through and back is allowed. Layer 5
   (`ONE_WAY_LAYER` 16), which only a player's body looks for (mask 19), so
-  shots and monsters pass as before.
+  shots and monsters pass as before. **It says so (0.176.4)** - the owner:
+  "door opens still when inside the minigame i need it to say the door is
+  locked is a 1 way thing". It lifted its planks for a player in the arena
+  who then could not walk through, and locked it said nothing. Now from the
+  arena (`far_side()`, by the feet - the body's own collision shape, since
+  the origin is 13 px over them) it never opens and says "The door is
+  locked - it only opens one way."; locked from the corridor it says "The
+  door is locked."
 
 `_test_minigames()`: the bar and the grid, the card on stand-in seams (Ready,
 the wait, a dropdown and a click shutting it, Go's request and travel, a 409,
@@ -2470,7 +2477,18 @@ death and has an arrow saying grab loot from chest".
   bobs over the chest, drawn as the map's arrow is.
 - **The ladder asks once** (ladder.gd `held_back()`, the "ladder_guard"
   group): with loot in the chest, the first step says so and stays; the
-  next goes. More loot, and it asks again.
+  next goes. More loot, and it asks again. **Since 0.176.4 it asks every
+  time, on a card** - the owner walked up it by accident at stage 18 with
+  his loot still in the chest: "lets just add the confirmation to the
+  ladder so player cant leave on accident". Every step holds the player
+  and puts up "Leave the Endless?" (`src/ui/minigames/leaveprompt.gd`,
+  just over the bar - the top holds the Endless's line and the middle the
+  Start panel, up again after every run), with "Your chest holds N - your
+  next Go empties it." when it does. Only its Leave button makes the trip
+  (`ladder.gd leave()`); Stay, or stepping off the ladder, takes it down.
+  Its buttons take no keys, so the interact key pressed at the chest
+  beside the ladder can never say Leave. `_test_the_ladder_asks_first()`
+  (testrunner_14).
 
 `_test_far_attacks_hit_the_swarm()` and `_test_a_fall_wakes_you_by_the_chest()`,
 in testrunner_9.gd (part 8 passed 250 KB).
@@ -14964,6 +14982,12 @@ with the same idea", then "we need healers run tanks and warriors and arena"
   alone, or all ready: the panel goes and the way in is as it was - the
   first through the door, or lighting the anvil, starts the count. Out of
   waiting, the gate and Ready reset, so after a run it asks again.
+  **Not the Endless since 0.176.4**: there it asked again back in the
+  corridor after every run, and covered the player, the chest and its
+  "Grab your loot" arrow just when they mattered (the owner: "this popped
+  up after i died", "i think should only see upon entry"). Its gate stays
+  open once opened; to go again, walk through the door. The Forge and the
+  Descent still ask after a run.
 - **Ready on the wire**: the Endless's "me" fifth number, the Forge's
   fourth, the Descent's fifth (the server already passes eight). A game
   from before 0.161.0 sends none: its party's `_members` line gets 1 there,

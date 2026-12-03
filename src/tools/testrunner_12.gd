@@ -1247,9 +1247,12 @@ func _test_ready_first() -> void:
 	run_a.set("state", EndlessRun.State.OVER)
 	run_a.call("_clear_arena")
 	_party_frames([games[0]], 0.1)
-	check("  back in the corridor after a run, it asks again", not bool(run_a.get("gate_open"))
-		and bool((run_a.get("ready_panel") as CanvasLayer).visible) and not bool((run_a.get("ready_panel") as Node).get("said_ready"))
-		and bool(door_a.get("locked")))
+	# ONLY ON THE WAY IN (0.176.4): it asked again here until the owner's
+	# "this popped up after i died" - it covered the chest and its arrow.
+	check("  back in the corridor after a run, no panel: the gate stays open and the door is the door",
+		bool(run_a.get("gate_open")) and not bool((run_a.get("ready_panel") as CanvasLayer).visible)
+		and not bool((run_a.get("ready_panel") as Node).get("said_ready")) and not bool(door_a.get("locked")),
+		[run_a.get("gate_open"), (run_a.get("ready_panel") as CanvasLayer).visible, door_a.get("locked")])
 	for g in games:
 		(g[0] as Node).queue_free()
 

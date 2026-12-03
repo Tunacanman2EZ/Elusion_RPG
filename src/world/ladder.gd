@@ -48,6 +48,14 @@ func _on_body_entered(body):
 	if body and can_teleport and (body.name == "Player" or body.is_in_group("player")):
 		if held_back(body):
 			return
+		leave()
+
+
+func leave() -> void:
+	"""The trip itself. Stepping on runs it unless a guard holds the player
+	back; a guard that asks first (the Endless's Leave card, 0.176.4) runs it
+	when the answer is Leave."""
+	if can_teleport:
 		can_teleport = false
 		if destination_scene_path == "":
 			push_warning("Ladder (%s): destination_scene_path not assigned in the Inspector" % name)
@@ -74,8 +82,9 @@ func _on_body_entered(body):
 func held_back(body: Node) -> bool:
 	"""ANYTHING MAY ASK A LADDER TO WAIT (0.94.1): a node in "ladder_guard"
 	whose holds_ladder(ladder, body) is true keeps the player here this time -
-	the Endless's chest while it holds loot, which the next Go empties
-	(endlesschest.gd). Stepping off and on again asks again."""
+	the Endless's chest, which asks "Leave the Endless?" every time (0.176.4,
+	endlesschest.gd) and calls leave() on the answer Leave. Stepping off and
+	on again asks again."""
 	if not is_inside_tree():
 		return false
 	for guard in get_tree().get_nodes_in_group(&"ladder_guard"):

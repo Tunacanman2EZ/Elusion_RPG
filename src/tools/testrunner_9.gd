@@ -145,7 +145,8 @@ func _cosmetic_focus_script() -> GDScript:
 # from chest". A fall left a burn on, and once the run was over its tick was a
 # death; the corridor's ladder took you to town at a step. Now nothing in the
 # Endless kills, a fall clears every effect and wakes you in the chest's
-# reach, an arrow over the chest says to grab it, and the ladder asks once.
+# reach, an arrow over the chest says to grab it, and the ladder asks (part
+# 14 holds its question, which since 0.176.4 is a card asked every time).
 
 func _test_a_fall_wakes_you_by_the_chest() -> void:
 	section("A FALL WAKES YOU BY THE CHEST - no death in the Endless, an arrow, a ladder that asks (0.94.1)")
@@ -253,32 +254,8 @@ func _test_a_fall_wakes_you_by_the_chest() -> void:
 	check("  the run tells its chest the corridor",
 		_first_code_index(run_src, "chest.set(\"corridor\", corridor_rect)", 0) != -1)
 
-	# ---- the ladder asks once ----
-	var ladder: Area2D = Area2D.new()
-	ladder.set_script(Ladder)
-	add_child(ladder)
-	# This chest alone asks: one an earlier section left would answer too.
-	var others: Array = []
-	for guard in get_tree().get_nodes_in_group(&"ladder_guard"):
-		if guard != chest:
-			others.append(guard)
-			guard.remove_from_group(&"ladder_guard")
-	check("with loot in the chest, the ladder holds you the first time and says so",
-		bool(ladder.call("held_back", body)) and (body.get("notices") as Array).size() == 1
-		and str((body.get("notices") as Array)[0]).find("chest holds 3") != -1, body.get("notices"))
-	check("  and lets you go the next", not bool(ladder.call("held_back", body)))
-	chest.call("note_used", 4)
-	check("  more loot, and it asks again", bool(ladder.call("held_back", body)))
-	chest.call("note_used", 0)
-	check("  an empty chest never holds it", not bool(ladder.call("held_back", body)))
-	var enter: String = _func_body(_code_src("res://src/world/ladder.gd"), "func _on_body_entered(")
-	check("  the ladder asks before it starts the trip",
-		enter.find("held_back(body)") != -1 and enter.find("held_back(body)") < enter.find("can_teleport = false"))
-
-	for guard in others:
-		if is_instance_valid(guard):
-			guard.add_to_group(&"ladder_guard")
-	ladder.queue_free()
+	# ---- the ladder asks once: since 0.176.4 it asks every time, on a card -
+	# part 14's _test_the_ladder_asks_first() holds it ----
 	chest.queue_free()
 	standing.queue_free()
 	body.queue_free()

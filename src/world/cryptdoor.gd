@@ -36,12 +36,16 @@ const GAP_MASK := 4 | 8
 # ONE WAY's edge (one_way() below) is on layer 5, which only a player's body
 # looks for (its mask is 19): a shot or a monster goes through as before.
 const ONE_WAY_LAYER := 16
+# What a door that will not open says (0.176.4): locked, and - from the far
+# side of a one-way door - why it never will.
+const LOCKED_WORDS := "The door is locked."
+const ONE_WAY_WORDS := "The door is locked - it only opens one way."
 
 @export var starts_open: bool = false
 
 # LOCKED (0.93.0, the endless run's door - endlessrun.gd): shut, and the
-# interact key does nothing, until unlocked. Locking an open door shuts it as
-# soon as nobody stands in the gap.
+# interact key only says so (0.176.4, work()), until unlocked. Locking an open
+# door shuts it as soon as nobody stands in the gap.
 var locked: bool = false
 # HELD OPEN (0.93.3, a party's run): open, and it does not shut itself - not
 # when the player walks off, and not on somebody else's pull - until let go.
@@ -88,8 +92,22 @@ func _process(delta: float) -> void:
 
 func work() -> void:
 	"""The local player opened or shut it: everyone else in the area is told.
-	It does not shut on somebody standing in the gap, nor while held."""
-	if locked or (held and _open):
+	It does not shut on somebody standing in the gap, nor while held.
+
+	IT SAYS WHY IT STAYS SHUT (0.176.4). The owner, of the Endless: "door
+	opens still when inside the minigame i need it to say the door is locked
+	is a 1 way thing". A one-way door (one_way()) lifted its planks for a
+	player on the arena side who could then not walk through, and a locked
+	one did nothing at all. Now a locked door says so, and a one-way door
+	never opens from its far side - it says it only opens one way."""
+	var who: Node = _player_nearby if is_instance_valid(_player_nearby) else null
+	if locked:
+		_say(ONE_WAY_WORDS if far_side(who) else LOCKED_WORDS)
+		return
+	if held and _open:
+		return
+	if not _open and far_side(who):
+		_say(ONE_WAY_WORDS)
 		return
 	if _open and gap_taken():
 		return
@@ -114,6 +132,28 @@ func follow_pull(on: bool) -> void:
 		_close_later(RECHECK_SECONDS, false)
 		return
 	_show(on, true)
+
+
+func far_side(body: Node) -> bool:
+	"""Whether this player stands on the side a one-way door lets nobody back
+	through: past the gap (the Endless's arena, above it). By the feet - the
+	body's own collision shape - since a character's origin is 13 px over
+	them, and pressed to the shut planks from the corridor it is already
+	over the gap's middle."""
+	if one_way_body == null or not (body is Node2D):
+		return false
+	var feet: float = (body as Node2D).global_position.y
+	for child in body.get_children():
+		if child is CollisionShape2D:
+			feet = (child as CollisionShape2D).global_position.y
+			break
+	return feet < shut_shape.global_position.y
+
+
+func _say(words: String) -> void:
+	var who: Node = _player_nearby if is_instance_valid(_player_nearby) else null
+	if who != null and who.has_method("show_notice"):
+		who.call("show_notice", words)
 
 
 func gap_taken() -> bool:
@@ -155,7 +195,8 @@ func is_open() -> bool:
 
 
 func lock(on: bool) -> void:
-	"""Locked: shut (once the gap is clear) and deaf to the interact key."""
+	"""Locked: shut (once the gap is clear); the interact key says it is
+	locked instead of working it."""
 	locked = on
 	if on:
 		held = false

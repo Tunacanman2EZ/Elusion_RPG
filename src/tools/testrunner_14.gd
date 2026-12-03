@@ -1,6 +1,6 @@
 # testrunner_14.gd - part 14 of the suite (testrunner.gd says how it is
 # split; part 13 passed 255 KB): _test_the_big_field_floor_kept_once,
-# _test_zooming_walks_no_tree.
+# _test_zooming_walks_no_tree, _test_the_ladder_asks_first.
 extends "res://src/tools/testrunner_13.gd"
 
 
@@ -217,3 +217,182 @@ func _chunk_has(helper: Node, cell: Vector2i) -> bool:
 		if layer.get_cell_source_id(cell) != -1:
 			return true
 	return false
+
+
+# =============================================================================
+# THE LADDER ASKS FIRST, AND THE DOOR SAYS IT IS LOCKED (0.176.4)
+# =============================================================================
+# The owner, 2 Dec, at stage 18: "i accindentally walked out the ladder before
+# claiming my loot", then "lets just add the confirmation to the ladder so
+# player cant leave on accident also door opens still when inside the
+# minigame i need it to say the door is locked is a 1 way thing". The ladder
+# asked once by a line over the head (0.94.1) and the next step went; the
+# one-way door lifted its planks for a player in the arena who could not walk
+# through, and a locked one said nothing. Now every step on the ladder puts up
+# "Leave the Endless?" (leaveprompt.gd) and only its Leave makes the trip, and
+# the door says it is locked - and, from the arena, that it only opens one way.
+func _test_the_ladder_asks_first() -> void:
+	section("THE LADDER ASKS FIRST, AND THE DOOR SAYS IT IS LOCKED - a Leave card every step, a one-way door that says so (0.176.4)")
+	const Prompt := preload("res://src/ui/minigames/leaveprompt.gd")
+	const Chest := preload("res://src/world/endless/endlesschest.gd")
+	const LadderScript := preload("res://src/world/ladder.gd")
+	const Door := preload("res://scene/crypt/door.tscn")
+
+	# ---- what the card says ----
+	check("the card asks where you would leave", Prompt.words_for("the Endless", 0) == "Leave the Endless?",
+		Prompt.words_for("the Endless", 0))
+	check("  and, with loot in the chest, that your next Go empties it",
+		Prompt.words_for("the Endless", 12) == "Leave the Endless? Your chest holds 12 - your next Go empties it.",
+		Prompt.words_for("the Endless", 12))
+
+	# ---- the chest holds the player every step, and asks the card ----
+	var card: Control = Prompt.new()
+	add_child(card)
+	var chest: Node2D = Chest.new()
+	chest.set("chest_request", func(_game: String, _slot: int) -> Dictionary: return {"ok": false})
+	chest.set("slot_now", func() -> int: return 0)
+	chest.set("prompt", card)
+	add_child(chest)
+	chest.global_position = Vector2(-63000, -63000)
+	await get_tree().process_frame
+	var body := Node2D.new()
+	body.set_script(_fallen_body_script())
+	add_child(body)
+	var asked: Array = []
+	for i in 3:
+		asked.append(bool(chest.call("holds_ladder", null, body)))
+	check("an empty chest still holds you at the ladder, every step", asked == [true, true, true], asked)
+	check("  and the card asks \"Leave the Endless?\"", card.visible and (card.get("words") as Label).text == "Leave the Endless?",
+		(card.get("words") as Label).text)
+	chest.call("note_used", 5)
+	check("  with loot, every step too, and the card says what is in it",
+		bool(chest.call("holds_ladder", null, body)) and bool(chest.call("holds_ladder", null, body))
+		and (card.get("words") as Label).text.find("Your chest holds 5") != -1, (card.get("words") as Label).text)
+	check("  no line over the head while there is a card to ask on", (body.get("notices") as Array).is_empty(),
+		body.get("notices"))
+	chest.set("prompt", null)
+	# No HUD either: one an earlier section left would be handed a card.
+	var huds: Array = get_tree().get_nodes_in_group(&"hud")
+	for hud in huds:
+		(hud as Node).remove_from_group(&"hud")
+	check("  and with no card at all it still holds you, and says it over the head",
+		bool(chest.call("holds_ladder", null, body)) and (body.get("notices") as Array).size() == 1
+		and str((body.get("notices") as Array)[0]).begins_with("Leave the Endless?"), body.get("notices"))
+	for hud in huds:
+		if is_instance_valid(hud):
+			(hud as Node).add_to_group(&"hud")
+	var src: String = _code_src("res://src/world/endless/endlesschest.gd")
+	check("  the ask-once flag is gone", src.find("_ladder_warned") == -1)
+
+	# ---- the card: Stay, Leave, keys, stepping off ----
+	var trip_script := GDScript.new()
+	trip_script.source_code = "extends Area2D\nvar trips: int = 0\nfunc leave() -> void:\n\ttrips += 1\n"
+	trip_script.reload()
+	var ladder := Area2D.new()
+	ladder.set_script(trip_script)
+	add_child(ladder)
+	card.call("ask", "Leave the Endless?", ladder, body)
+	(card.get("stay_button") as Button).pressed.emit()
+	check("Stay takes the card down and makes no trip", not card.visible and int(ladder.get("trips")) == 0)
+	card.call("ask", "Leave the Endless?", ladder, body)
+	(card.get("leave_button") as Button).pressed.emit()
+	check("  Leave takes it down and makes the ladder's trip", not card.visible and int(ladder.get("trips")) == 1,
+		ladder.get("trips"))
+	check("  its buttons take no keys - the interact key at the chest can never say Leave",
+		(card.get("leave_button") as Button).focus_mode == Control.FOCUS_NONE
+		and (card.get("stay_button") as Button).focus_mode == Control.FOCUS_NONE)
+
+	# Stepping off: a real ladder's area and a body, through physics.
+	var area := Area2D.new()
+	area.collision_layer = 0
+	area.collision_mask = 4
+	var ring := CollisionShape2D.new()
+	var round_shape := CircleShape2D.new()
+	round_shape.radius = 20.0
+	ring.shape = round_shape
+	area.add_child(ring)
+	add_child(area)
+	area.global_position = Vector2(-64000, -64000)
+	area.reset_physics_interpolation()
+	var walker := CharacterBody2D.new()
+	walker.collision_layer = 4
+	walker.collision_mask = 0
+	var feet := CollisionShape2D.new()
+	var feet_shape := CircleShape2D.new()
+	feet_shape.radius = 6.0
+	feet.shape = feet_shape
+	walker.add_child(feet)
+	add_child(walker)
+	walker.global_position = area.global_position
+	walker.reset_physics_interpolation()
+	# A new area hears a body only a few ticks in: two were not enough.
+	for i in 5:
+		await get_tree().physics_frame
+	card.call("ask", "Leave the Endless?", area, walker)
+	card.call("_process", 0.1)
+	check("  the card stays while you stand on the ladder", card.visible and bool(card.call("still_on")))
+	walker.global_position = area.global_position + Vector2(0, 80)
+	walker.reset_physics_interpolation()
+	for i in 5:
+		await get_tree().physics_frame
+	card.call("_process", 0.1)
+	check("  and goes when you step off it", not card.visible)
+
+	# ---- the ladder: held first, the trip once ----
+	var ladder_src: String = _code_src("res://src/world/ladder.gd")
+	var enter: String = _func_body(ladder_src, "func _on_body_entered(")
+	check("the ladder asks its guards before it starts the trip",
+		enter.find("held_back(body)") != -1 and enter.find("leave()") > enter.find("held_back(body)"))
+	var trip: String = _func_body(ladder_src, "func leave(")
+	check("  and its trip runs once: can_teleport goes false before the scene changes",
+		trip.find("can_teleport = false") != -1 and trip.find("can_teleport = false") < trip.find("SceneTransition.change_scene"))
+	check("  the chest is a ladder guard", src.find("add_to_group(&\"ladder_guard\")") != -1)
+	var real_ladder: Area2D = LadderScript.new()
+	check("  a ladder has leave(), for the card to call", real_ladder.has_method("leave"))
+	real_ladder.free()
+
+	# ---- the door says why it stays shut ----
+	var door: Node2D = Door.instantiate()
+	add_child(door)
+	door.global_position = Vector2(-65000, -65000)
+	door.call("one_way", true)
+	var gap_y: float = (door.get_node("body/shut") as CollisionShape2D).global_position.y
+	var player := Node2D.new()
+	player.set_script(_fallen_body_script())
+	var player_feet := CollisionShape2D.new()
+	player_feet.position = Vector2(0, 13)
+	player.add_child(player_feet)
+	add_child(player)
+	door.set("_player_nearby", player)
+	var notices: Array = player.get("notices")
+
+	player.global_position = Vector2(door.global_position.x, gap_y - 40.0)
+	door.call("work")
+	check("from the arena, a one-way door never opens", not bool(door.call("is_open")))
+	check("  and says it only opens one way", notices.size() == 1 and str(notices[-1]) == "The door is locked - it only opens one way.",
+		notices)
+	player.global_position = Vector2(door.global_position.x, gap_y - 6.0)
+	check("  by the feet, not the origin: pressed to it from the corridor, origin over the gap, it is the near side",
+		not bool(door.call("far_side", player)))
+	player.global_position = Vector2(door.global_position.x, gap_y + 30.0)
+	door.call("work")
+	check("  from the corridor, unlocked, it opens as ever", bool(door.call("is_open")) and notices.size() == 1)
+	door.call("_show", false, false)
+	door.call("lock", true)
+	door.call("work")
+	check("locked, from the corridor, it stays shut and says it is locked",
+		not bool(door.call("is_open")) and str(notices[-1]) == "The door is locked.", notices)
+	player.global_position = Vector2(door.global_position.x, gap_y - 40.0)
+	door.call("work")
+	check("  locked, from the arena, it says it only opens one way",
+		not bool(door.call("is_open")) and str(notices[-1]) == "The door is locked - it only opens one way.", notices)
+	door.call("lock", false)
+	door.call("one_way", false)
+	door.call("work")
+	check("  a door that is not one way opens from either side", bool(door.call("is_open")))
+
+	for node in [card, chest, body, ladder, area, walker, door, player]:
+		if is_instance_valid(node):
+			(node as Node).queue_free()
+	await get_tree().process_frame
+	print("  the ladder asks first, the door says it is locked: done")
