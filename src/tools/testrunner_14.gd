@@ -827,3 +827,104 @@ func _make_big(swarm: Node2D, i: int, inside: int, one: float) -> void:
 	swarm.set("hp", hp)
 	swarm.set("size_x", grown)
 	swarm.set("_had_big", true)
+
+
+# THE LOADING SCREEN (0.178.0) - the owner: "when character loads in we want
+# a loading screen to load everything instead of stalling the player making
+# the game look broken the moment they log in". Measured (zz/enterbench.gd):
+# the town made in one frame of a quarter second, then the graphics warm-up's
+# frame of 0.7 s and a second of stutter, all in front of the player.
+func _test_the_loading_screen() -> void:
+	section("THE LOADING SCREEN (0.178.0): up from Play until the town is built, warmed, met and steady; never stuck")
+	const Screen := preload("res://src/ui/menus/loadingscreen.gd")
+	var screen: CanvasLayer = Screen.put_up(get_tree(), "elusion")
+	screen.set_process(false)
+	check("it goes up on the tree's root, over the scene fade and under the sign-out card, and holds the player still",
+		screen.get_parent() == get_tree().root and screen.layer > 100 and screen.layer < 120 and GameState.loading_screen)
+	var here: Node = get_tree().current_scene
+	screen.call("advance", 0.016, here, null, false, 0.5)
+	var loading_bar: float = float(screen.get("bar"))
+	check("  loading the town: the bar follows the file's own progress",
+		int(screen.get("step")) == Screen.Step.LOADING and loading_bar > 0.0 and loading_bar < Screen.BAR_AT[Screen.Step.BUILDING])
+	screen.call("advance", 0.016, here, null, false, 1.0)
+	check("  loaded: building the town", int(screen.get("step")) == Screen.Step.BUILDING)
+	var town := Node.new()
+	add_child(town)
+	var hero := Node2D.new()
+	town.add_child(hero)
+	var warm := Node.new()
+	warm.name = "shaderwarm"
+	town.add_child(warm)
+	for f in Screen.ARRIVE_FRAMES + 2:
+		screen.call("advance", 0.016, town, hero, false, 1.0)
+	check("  arrived, with the graphics warm-up still drawing: warming up the graphics",
+		int(screen.get("step")) == Screen.Step.WARMING, screen.get("step"))
+	warm.free()
+	screen.call("advance", 0.016, town, hero, false, 1.0)
+	screen.call("advance", Screen.MEET_MOST * 0.5, town, hero, false, 1.0)
+	check("  warmed: meeting the other players, waiting on the presence link's welcome",
+		int(screen.get("step")) == Screen.Step.MEETING)
+	screen.call("advance", 0.016, town, hero, true, 1.0)
+	screen.call("advance", 0.3, town, hero, true, 1.0)
+	screen.call("advance", 0.2, town, hero, true, 1.0)
+	check("  welcomed: almost there, and a slow frame starts the steady count again",
+		int(screen.get("step")) == Screen.Step.SETTLING)
+	for f in 10:
+		screen.call("advance", 0.05, town, hero, true, 1.0)
+	check("  steady for CALM_SECONDS: ready, the bar full, fading",
+		int(screen.get("step")) == Screen.Step.DONE and is_equal_approx(float(screen.get("bar")), 1.0) and GameState.loading_screen)
+	screen.call("advance", Screen.FADE_SECONDS + 0.01, town, hero, true, 1.0)
+	await get_tree().process_frame
+	check("  faded out: gone, and the player is free", not is_instance_valid(screen) and not GameState.loading_screen)
+	# ---- never stuck ----
+	screen = Screen.put_up(get_tree(), "elusion")
+	screen.set_process(false)
+	var warm2 := Node.new()
+	warm2.name = "examplewarm"
+	town.add_child(warm2)
+	for f in 8:
+		screen.call("advance", 0.016, town, hero, false, 1.0)
+	for k in int(Screen.HOLD_MOST / 0.5) + 1:
+		screen.call("advance", 0.5, town, hero, false, 1.0)
+	check("a warm-up that never ends: ready anyway HOLD_MOST after arriving",
+		int(screen.get("step")) == Screen.Step.DONE)
+	Screen.lift_now(get_tree())
+	await get_tree().process_frame
+	screen = Screen.put_up(get_tree(), "elusion")
+	screen.set_process(false)
+	var login := Node.new()
+	add_child(login)
+	for k in int(Screen.ELSEWHERE_MOST / 0.25) + 1:
+		screen.call("advance", 0.25, login, null, false, 0.3)
+	check("  a trip that went elsewhere (a scene with no player - logged out while it loaded): it goes",
+		int(screen.get("step")) == Screen.Step.DONE)
+	var other: CanvasLayer = Screen.put_up(get_tree(), "elusion")
+	await get_tree().process_frame
+	check("  a second one replaces the first, still holding",
+		not is_instance_valid(screen) and is_instance_valid(other) and GameState.loading_screen)
+	Screen.lift_now(get_tree())
+	await get_tree().process_frame
+	check("  a failed load lifts it at once: gone, the player free", not is_instance_valid(other) and not GameState.loading_screen)
+	town.queue_free()
+	login.queue_free()
+	# ---- the wiring ----
+	var select_code: String = _code_src("res://src/ui/menus/characterselect.gd")
+	var enter: String = _func_body(select_code, "func _enter_world(")
+	check("character select puts it up as Play starts the world, before the town is taken",
+		enter.find("LoadingScreen.put_up(") >= 0 and enter.find("LoadingScreen.put_up(") < enter.find("AreaRegistry.scene_for("))
+	check("  and lifts it on both failures, so their lines are seen",
+		enter.contains("LoadingScreen.lift_now(get_tree())\n\t\t\t\t_slot_labels()[idx].text = \"The world did not finish")
+		and enter.contains("LoadingScreen.lift_now(get_tree())\n\t\t_entering = false"))
+	var player_code: String = _code_src("res://src/characters/player.gd")
+	var walk: String = _func_body(player_code, "func _read_move_direction(")
+	var tick: String = _func_body(player_code, "func _physics_process(")
+	check("the player neither walks nor swings under it",
+		walk.find("if GameState.loading_screen:") >= 0 and walk.find("if GameState.loading_screen:") < walk.find("Input.is_action_pressed")
+		and tick.contains("if GameState.loading_screen:\n\t\tattack_pressed = false")
+		and tick.find("if GameState.loading_screen:") < tick.find("if attack_pressed:\n\t\tattack_action()"))
+	var talk_code: String = _code_src("res://src/shared/talk.gd")
+	var arrive_wait: String = _func_body(talk_code, "func _wait_to_arrive(")
+	check("  and the hero's arrival line waits until it has lifted",
+		arrive_wait.find("if GameState.loading_screen:\n\t\treturn") >= 0
+		and arrive_wait.find("if GameState.loading_screen:") < arrive_wait.find("wait_left -= delta"))
+	print("  the loading screen: done")

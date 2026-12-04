@@ -392,6 +392,10 @@ func _process(delta: float) -> void:
 
 
 func _wait_to_arrive(delta: float) -> void:
+	# NOT UNDER THE LOADING SCREEN (0.178.0, loadingscreen.gd): the hero's
+	# arrival line waits for the town to be seen, then its own ARRIVE_DELAY.
+	if GameState.loading_screen:
+		return
 	wait_left -= delta
 	if wait_left > 0.0 or _story_showing():
 		return

@@ -16193,6 +16193,45 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### A loading screen from Play until the town is ready (0.178.0)
+
+The owner, 4 Dec: "when character loads in we want a loading screen to load
+everything instead of stalling the player making the game look broken the
+moment they log in". Measured first (zz/enterbench.gd, the container, drawn,
+the town already loaded behind character select): the town is made in one
+frame of about a quarter second, then the graphics warm-ups (shaderwarm.gd,
+examplewarm.gd) hold one frame of about 0.7 s and a second of 35-60 ms
+frames - all in front of a player standing in town.
+
+- **Up the moment Play is pressed** (characterselect.gd `_enter_world()`,
+  `LoadingScreen.put_up()`): `src/ui/menus/loadingscreen.gd`, a CanvasLayer
+  on the tree's root (`LAYER` 110 - over the scene fade and the story, under
+  the sign-out card), so it outlives the scene change. The character
+  select's picture (art/menu/1920x1080.png, the owner's), "ELUSION RPG", a
+  line saying what is happening and a bar.
+- **Its steps** (`advance()`, everything it reads passed in so the suite can
+  walk it): LOADING the town's file (the bar by the load's own progress),
+  BUILDING (loaded, not yet arrived - arrived is another scene with a
+  player in it), WARMING (`ARRIVE_FRAMES` in, while the `shaderwarm` or
+  `examplewarm` node is in the scene), MEETING (until `Presence.my_id()`,
+  at most `MEET_MOST` 3 s), SETTLING (`CALM_SECONDS` 0.4 of frames none
+  over `CALM_FRAME` 0.1), then it fades over `FADE_SECONDS`.
+- **Never stuck**: ready anyway `HOLD_MOST` (10 s) after arriving; gone
+  after `ELSEWHERE_MOST` (2 s) in a scene with no player (logged out while
+  it loaded) or `UP_MOST` (30 s) in all. Both of character select's
+  failures (`STUCK_SECONDS`, a null scene) lift it at once (`lift_now()`),
+  so their lines are seen.
+- **Nothing happens under it**: `GameState.loading_screen` - player.gd
+  neither walks (`_read_move_direction()`) nor swings (the attack poll still
+  runs, its edge kept), and the hero's arrival line (talk.gd
+  `_wait_to_arrive()`) waits for it to lift, then its own `ARRIVE_DELAY`.
+- The warm-ups still draw under it: the 2D renderer draws what is covered.
+- Measured with it (the container, no presence server, so MEETING waits
+  its full 3 s): up 4.7 s drawn, 3.8 s headless; every slow frame under it.
+- Login only. Doors keep SceneTransition's quick fade.
+
+`_test_the_loading_screen()` (testrunner_14).
+
 ### Slimes merge in the Endless, alone (0.177.0)
 
 The owner, 3 Dec, after the mock-up videos (scratchpad mergevid/): "slimes

@@ -31,6 +31,7 @@ const ApiScript := preload("res://src/systems/api.gd")
 # AreaRegistry.prefetch), so by the time a character is picked it is
 # normally already there.
 const WORLD_AREA := "elusion"
+const LoadingScreen := preload("res://src/ui/menus/loadingscreen.gd")
 # How long the town's background load may sit without moving before Play stops
 # waiting and says so - see _enter_world(). The town loads in about two seconds
 # cold, and its progress moves many times a second while it does.
@@ -293,6 +294,10 @@ func _enter_world(idx: int) -> void:
 	if _entering:
 		return
 	_entering = true
+	# THE LOADING SCREEN (0.178.0): up from this moment until the town is
+	# ready to play - built, its graphics warmed, the other players met
+	# (loadingscreen.gd). Lifted at once below if the world does not come.
+	LoadingScreen.put_up(get_tree(), WORLD_AREA)
 
 	if not AreaRegistry.is_ready(WORLD_AREA):
 		_show_loading(idx)
@@ -322,6 +327,7 @@ func _enter_world(idx: int) -> void:
 			elif Time.get_ticks_msec() - moved_at >= int(STUCK_SECONDS * 1000.0):
 				print("[WORLD] the town's background load has not moved for %.0f s, at %d%% - stuck"
 					% [STUCK_SECONDS, int(round(last_progress * 100.0))])
+				LoadingScreen.lift_now(get_tree())
 				_slot_labels()[idx].text = "The world did not finish loading - close the game and open it again"
 				return
 			await get_tree().process_frame
@@ -348,6 +354,7 @@ func _enter_world(idx: int) -> void:
 	if world == null:
 		# The error naming the file already came from AreaRegistry. Say it
 		# here too, where the player is looking, and let them try again.
+		LoadingScreen.lift_now(get_tree())
 		_entering = false
 		update_slot_labels()
 		_slot_labels()[idx].text = "The world failed to load - try again"

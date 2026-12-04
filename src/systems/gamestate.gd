@@ -84,6 +84,10 @@ var back_from_death: String = ""
 # first portal to town").
 var just_signed_in: bool = false
 
+# THE LOADING SCREEN IS UP (0.178.0, loadingscreen.gd): the way into the world
+# is covered, and player.gd neither walks nor swings until it lifts.
+var loading_screen: bool = false
+
 
 # =============================================================================
 # GLOBAL STATE

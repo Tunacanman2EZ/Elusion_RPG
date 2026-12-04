@@ -343,6 +343,7 @@ func _run_all() -> void:
 	await _test_a_swallowed_key_still_counts()
 	await _test_a_rattled_bumper_freezes()
 	await _test_slimes_merge()
+	await _test_the_loading_screen()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()
 	_test_the_table_never_traps_a_ball()

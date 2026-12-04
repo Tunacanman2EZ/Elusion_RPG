@@ -677,6 +677,9 @@ func _physics_process(_delta):
 	# button fire twice the moment the box lost focus.
 	if attack_pressed and _typing_in_ui() and not TouchControls.holds(&"attack"):
 		attack_pressed = false
+	# Nor under the loading screen (0.178.0): the world is not shown yet.
+	if GameState.loading_screen:
+		attack_pressed = false
 
 	if is_dying:
 		velocity = Vector2.ZERO
@@ -930,6 +933,10 @@ func _read_move_direction() -> Vector2:
 	LineEdit consumes them before _unhandled_input sees them. Only the poll
 	leaked."""
 	var direction := Vector2.ZERO
+	# NOT UNDER THE LOADING SCREEN (0.178.0, loadingscreen.gd): a key held
+	# through the load would walk a player nobody can see yet.
+	if GameState.loading_screen:
+		return direction
 	if _typing_in_ui():
 		# THE THUMBS STILL WALK (0.93.1): only the keys a text box is taking
 		# are ignored; the stick's are TouchControls.holds().
