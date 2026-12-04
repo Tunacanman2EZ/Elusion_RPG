@@ -958,9 +958,11 @@ func _test_the_magnet_and_the_tide() -> void:
 		pulled_dy - plain_dy > 6.0, [pulled_dy, plain_dy])
 	var pull_small: float = minf(SwarmScript.PULL_MOST, SwarmScript.PULL_BASE + SwarmScript.PULL_GROW * 1.0)
 	var pull_big: float = minf(SwarmScript.PULL_MOST, SwarmScript.PULL_BASE + SwarmScript.PULL_GROW * 20.0)
-	check("  the biggest pull hardest and furthest: a 1x a slight nudge close by, a 20x nearly a step from far off",
-		pull_small < 0.2 and pull_big > 0.9 and SwarmScript.PULL_REACH_BASE + SwarmScript.PULL_REACH * 20.0 > 200.0
-		and SwarmScript.PULL_REACH_BASE + SwarmScript.PULL_REACH < 30.0, [pull_small, pull_big])
+	# (0.183.0: stronger and further, "slimes need to merge faster" - a 1x's
+	# nudge was 0.145 of a step within 20 px.)
+	check("  the biggest pull hardest and furthest: a 1x a nudge close by (under a third of a step), a 20x a whole step from far off",
+		pull_small < 0.34 and pull_big > 0.9 and SwarmScript.PULL_REACH_BASE + SwarmScript.PULL_REACH * 20.0 > 200.0
+		and SwarmScript.PULL_REACH_BASE + SwarmScript.PULL_REACH < 40.0, [pull_small, pull_big])
 	# ---- any size takes in what touches it ----
 	swarm.call("clear")
 	swarm.call("spawn", 2, Vector2(-9999, -9999))
@@ -2337,8 +2339,26 @@ func _test_the_tanks_fire_dome() -> void:
 		inside.get("taken") == [[burst_hit, Element.Type.FIRE]] and on_edge.get("taken") == [[burst_hit, Element.Type.FIRE]]
 		and (outside.get("taken") as Array).is_empty() and int(d1.get("burst_hits")) == 2,
 		[inside.get("taken"), outside.get("taken"), burst_hit])
-	d1.call("advance", FireDome.BURST_SECONDS + 0.01, pool)
-	check("  and is gone after its burst's ring", d1.is_queued_for_deletion())
+	# THE SHOCKWAVE (0.183.0): "need a shockwave after bubble pops".
+	var popped_front: float = d1.call("shock_front")
+	var bend: ColorRect = d1.get_node_or_null(^"behind/shockbend") as ColorRect
+	var popped_bending: bool = bend != null and bend.visible and bend.material is ShaderMaterial
+	d1.call("advance", FireDome.SHOCK_SECONDS * 0.5, pool)
+	var half_front: float = d1.call("shock_front")
+	var half_there: bool = not d1.is_queued_for_deletion() and bend.visible
+	check("as it pops a shockwave runs out across the floor from its edge, the floor bent under its front, fast then slowing",
+		popped_bending and is_equal_approx(popped_front, FireDome.RADIUS)
+		and half_front > FireDome.RADIUS + (float(d1.call("shock_reach")) - FireDome.RADIUS) * 0.5
+		and half_front < float(d1.call("shock_reach")) and half_there
+		and is_equal_approx(float(d1.call("shock_reach")), FireDome.RADIUS * FireDome.SHOCK_REACH)
+		and bend.z_index == 0 and (d1.get("_back") as Node2D).is_ancestor_of(bend),
+		[popped_front, half_front, popped_bending])
+	var unpopped: Node2D = FireDome.new()
+	var no_front: float = unpopped.call("shock_front")
+	unpopped.free()
+	check("  and before it pops there is none", no_front == -1.0)
+	d1.call("advance", FireDome.SHOCK_SECONDS * 0.5 + 0.01, pool)
+	check("  and once the wave has run out the dome is gone", d1.is_queued_for_deletion())
 
 	# ---- BULLETS ------------------------------------------------------------
 	var field := BulletField.new()
@@ -2500,3 +2520,116 @@ func _test_the_tanks_fire_dome() -> void:
 		mark.queue_free()
 	await get_tree().process_frame
 	print("  the tank's fire dome: done")
+
+
+const _FAKE_LAVA := "extends Node2D\nvar lava: float = 1.0\nvar _room := Rect2(0, 0, 1600, 1400)\nvar dry_rect := Rect2(500, 400, 600, 600)\nvar pocket := Rect2()\n\n\nfunc dry() -> Rect2:\n\treturn dry_rect\n\n\nfunc in_lava(at: Vector2) -> bool:\n\treturn _room.has_point(at) and not dry_rect.has_point(at) and not pocket.has_point(at)\n"
+
+
+# SLIMES MEET, THE LAVA, THE BIG ONES ARE HEAVY (0.183.0). The owner: "slimes
+# need to merge faster", "i find that alot of them hop around and are unable to
+# merge", "large slimes were wondering around", and "we might want to push
+# enemies with the lava also".
+func _test_slimes_meet_and_the_lava() -> void:
+	section("SLIMES MEET, THE LAVA, THE BIG ONES ARE HEAVY (0.183.0): slimes merge sooner and from a square apart; the Fire boss's lava carries them out; a big one is not shoved about")
+	const SwarmScript := preload("res://src/world/endless/swarm.gd")
+	var world := Node2D.new()
+	add_child(world)
+	var swarm: Node2D = SwarmScript.new()
+	swarm.set("arena", Rect2(0, 0, 1600, 1400))
+	world.add_child(swarm)
+	await get_tree().process_frame
+	swarm.set_process(false)
+	swarm.set_physics_process(false)
+	swarm.set("max_hp", 10.0)
+	swarm.set("speed", 40.0)
+	swarm.set("merging", true)
+	check("a newborn may merge after 1 s (it was 6), and again half a second after a merge (it was 1.5)",
+		is_equal_approx(SwarmScript.MERGE_FIRST, 1.0) and is_equal_approx(SwarmScript.MERGE_REST, 0.5))
+	# ---- SLIMES MEET ----
+	swarm.call("clear")
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_put_slimes(swarm, [0], Vector2(390, 400))
+	_put_slimes(swarm, [1], Vector2(410, 404))
+	swarm.set("_clock", float(swarm.get("_clock")) + SwarmScript.MERGE_FIRST + 1.0)
+	swarm.call("_step", Vector2(1500, 1300), true)
+	check("two rested slimes 20 px apart - each alone in its cell, but in one MEET_CELL square - merge",
+		int(swarm.get("alive")) == 1 and maxi((swarm.get("held") as PackedInt32Array)[0], (swarm.get("held") as PackedInt32Array)[1]) == 2,
+		[swarm.get("alive"), swarm.get("held")])
+	swarm.call("clear")
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_put_slimes(swarm, [0], Vector2(380, 400))
+	_put_slimes(swarm, [1], Vector2(420, 400))
+	swarm.set("_clock", float(swarm.get("_clock")) + SwarmScript.MERGE_FIRST + 1.0)
+	swarm.call("_step", Vector2(1500, 1300), true)
+	check("  two 40 px apart, in two squares, do not", int(swarm.get("alive")) == 2, swarm.get("alive"))
+	# ---- THE LAVA ----
+	var fire_script := GDScript.new()
+	fire_script.source_code = _FAKE_LAVA
+	fire_script.reload()
+	var fire: Node2D = fire_script.new()
+	fire.add_to_group(SwarmScript.LAVA_GROUP)
+	world.add_child(fire)
+	swarm.call("clear")
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_put_slimes(swarm, [0], Vector2(200, 700))
+	_put_slimes(swarm, [1], Vector2(800, 700))
+	swarm.call("_step", Vector2(800, 700), true)
+	var carried: Vector2 = Vector2((swarm.get("px") as PackedFloat32Array)[0], (swarm.get("py") as PackedFloat32Array)[0])
+	var stayed: Vector2 = Vector2((swarm.get("px") as PackedFloat32Array)[1], (swarm.get("py") as PackedFloat32Array)[1])
+	check("the Fire boss's lava carries a slime it reaches to the dry ground's edge, packed just inside - never left in the lava",
+		carried.x >= 500.0 and carried.x <= 500.0 + 1.0 + SwarmScript.LAVA_PACK + 0.5 and absf(carried.y - 700.0) < 6.0,
+		carried)
+	check("  one on the dry ground is left be", stayed.distance_to(Vector2(800, 700)) < 6.0, stayed)
+	fire.set("pocket", Rect2(100, 600, 200, 200))
+	_put_slimes(swarm, [0], Vector2(200, 700))
+	swarm.call("_step", Vector2(800, 700), true)
+	var held_back: float = (swarm.get("px") as PackedFloat32Array)[0]
+	check("  where the Earth boss's box holds the lava back (its in_lava()), a slime walks on", held_back < 230.0, held_back)
+	fire.set("pocket", Rect2())
+	var slots: PackedInt32Array = swarm.call("take_slots", 1)
+	swarm.call("_place", slots[0], Vector2(50, 900), 0.5, 1, 10.0, 0)
+	var born: Vector2 = Vector2((swarm.get("px") as PackedFloat32Array)[slots[0]], (swarm.get("py") as PackedFloat32Array)[slots[0]])
+	check("  a slime born in the lava comes up on the dry ground's edge",
+		born.x >= 500.0 and born.x <= 500.0 + 1.0 + SwarmScript.LAVA_PACK + 0.5 and absf(born.y - 900.0) < 1.0, born)
+	fire.set("lava", 0.0)
+	_put_slimes(swarm, [0], Vector2(200, 700))
+	swarm.call("_step", Vector2(800, 700), true)
+	check("  and no lava risen, nothing is carried", (swarm.get("px") as PackedFloat32Array)[0] < 230.0,
+		(swarm.get("px") as PackedFloat32Array)[0])
+	fire.queue_free()
+	# ---- THE BIG ONES ARE HEAVY ----
+	var plain: float = await _crowd_shove(1)
+	var heavy: float = await _crowd_shove(5000)
+	check("a big one in a crowd is shoved a size's share as far as a small one (the owner: \"large slimes were wondering around\")",
+		plain > 0.5 and heavy < plain / 10.0, [plain, heavy])
+	world.queue_free()
+	await get_tree().process_frame
+	print("  slimes meet, the lava, the big ones are heavy: done")
+
+
+func _crowd_shove(inside: int) -> float:
+	"""(_test_slimes_meet_and_the_lava().) Slot 0 holding `inside`, with five
+	newborns on top of it (none may merge yet), nobody to chase: how far the
+	crowd moved it in one step."""
+	const SwarmScript := preload("res://src/world/endless/swarm.gd")
+	var holder := Node2D.new()
+	add_child(holder)
+	var swarm: Node2D = SwarmScript.new()
+	swarm.set("arena", Rect2(0, 0, 1600, 1400))
+	holder.add_child(swarm)
+	await get_tree().process_frame
+	swarm.set_process(false)
+	swarm.set_physics_process(false)
+	swarm.set("max_hp", 10.0)
+	swarm.set("speed", 40.0)
+	swarm.set("merging", true)
+	swarm.call("spawn", 6, Vector2(-9999, -9999))
+	_make_big(swarm, 0, inside, 10.0)
+	_put_slimes(swarm, [0], Vector2(800, 700))
+	for k in range(1, 6):
+		_put_slimes(swarm, [k], Vector2(802.0 + float(k), 701.0 + float(k % 2)))
+	swarm.call("_step", Vector2(800, 700), false)
+	var moved: float = Vector2((swarm.get("px") as PackedFloat32Array)[0], (swarm.get("py") as PackedFloat32Array)[0]).distance_to(Vector2(800, 700))
+	holder.queue_free()
+	await get_tree().process_frame
+	return moved

@@ -16193,6 +16193,56 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Slimes meet, the lava pushes them, the big ones are heavy (0.183.0)
+
+The owner: "slimes need to merge faster", "i find that alot of them hop
+around and are unable to merge", "large slimes were wondering around", and
+"we might want to push enemies with the lava also". swarm.gd's constants
+say each rule.
+
+- **Why they did not merge** (zz/gatherbench.gd, stage 8, alone): 865 of
+  the 1,100 on the map were newborns still resting `MERGE_FIRST` (6 s); with
+  that cut, about 450 rested ones hopped about, each some 28 px from the
+  nearest - past the CELL (24 px) that pairs them.
+- **Rest less**: `MERGE_FIRST` 6 -> 1 s, `MERGE_REST` 1.5 -> 0.5 s.
+- **They meet** (`_begin_step()`): a rested slime that owns its CELL also
+  looks at its `MEET_CELL` (32 px) square (`_meet_stamp`, `_meet_owner`,
+  sized `_mw` x `_mh` with the arena) - an owner already there makes a
+  pair, else it becomes the owner.
+- **A stronger magnet**: `PULL_REACH_BASE` 8 -> 24 px, `PULL_BASE` 0.1 ->
+  0.25 of a stride.
+- Measured at 16 s (stage 8): singles 1,028 -> 323, bodies
+  on the map 1,142 -> 542.
+- **The big ones are heavy**: a big one was shoved by the little ones round
+  it as hard as they shove each other (a cell's crowd, its spread and the
+  room near the player), so in a crush it went where they pushed it. Each
+  of those is divided by its size (`heavy`, `weight`): a 20x moves a
+  twentieth as much. Walked round in a circle, the big ones' heading at the
+  player went from below zero to 0.82-1.0.
+- **The lava pushes them** (as the tide does): the Fire boss's lava
+  (firearena.gd, `LAVA_GROUP`; `_find_lava()` each step reads every arena's
+  `lava`, room and `dry()`) carries a slime it reaches to the dry ground's
+  edge, within `LAVA_PACK` (12 px) of it (`lava_shore()`, `out_of_lava()`,
+  in `_move_some()` after the tide); one born in it comes up there. Not
+  where the Earth boss's box holds it back (`in_lava()`). Elites and bosses
+  walk on.
+
+`_test_slimes_meet_and_the_lava()` (testrunner_14; sabotage-caught: no
+meeting, lava pushing nothing, the big ones not heavy) and the magnet test's
+new numbers.
+
+### The dome's shockwave (the same 0.183.0)
+
+The owner: "need a shockwave after bubble pops". When the dome bursts
+(firedome.gd) a ring runs out from its edge to `SHOCK_REACH` (2.4) times its
+radius in `SHOCK_SECONDS` (0.6), fast then slowing: a band `SHOCK_BAND` (14
+px) wide that bends the floor behind it outward (`SHOCK_SHADER`, reading the
+screen - in shaderwarm.gd), three thin arcs in the heat's colour over it
+(`_draw_shock()`), and a white flash for `FLASH_SECONDS` (0.12). The
+Inferno's runs twice as far, being twice as big. Looks only: the burst's
+damage is as before. The dome is freed when the wave ends. Held in
+`_test_the_tanks_fire_dome()`.
+
 ### The tank's fire dome, and his aura centred (0.182.0)
 
 The owner: "so the tank has pure fire resistance and mythic dynamite, dome is
@@ -16571,8 +16621,9 @@ the biggest pull", and "water is not pushing enemies also". Alone only, as
 merging is (swarm.gd `merging`).
 
 - **Every merged slime pulls** (swarm.gd THE MAGNET): the slimes round it
-  holding fewer, within `PULL_REACH_BASE` + `PULL_REACH` (8 + 12 px) a size,
-  by `PULL_BASE` + `PULL_GROW` (0.1 + 0.045) of a stride a size, at most
+  holding fewer, within `PULL_REACH_BASE` + `PULL_REACH` (8 + 12 px a size;
+  24 + 12 since 0.183.0), by `PULL_BASE` + `PULL_GROW` (0.1 + 0.045 of a
+  stride a size; 0.25 + 0.045), at most
   `PULL_MOST` (1): a slight nudge from a small one, nearly a whole step from
   a 20x 248 px off. `_build_pull()` makes a coarse map once a step
   (`PULL_CELL` 48 px squares, each the merged slime with the most inside
@@ -16651,7 +16702,8 @@ merges, the 5,000 boss, variations, hazards.
   pairs; `_merge_found()` then `merge_slimes()`). The one with more inside
   keeps its place, colour and batch; `held` (slimes inside) and `hp` add,
   `unit` (one slime's full health) is their average. A newborn rests
-  `MERGE_FIRST` (6 s), every merge `MERGE_REST` (1.5 s). Nothing holds more
+  `MERGE_FIRST` (6 s; 1 s since 0.183.0), every merge `MERGE_REST` (1.5 s;
+  0.5). Nothing holds more
   than `MERGE_MOST` (5,000).
 - **A big one takes in** (`_bigs`, `held` >= `BIG_TAKES` 27): rested owners of
   the cells within `BIG_REACH` (5 px) a size, as many a step as its size.

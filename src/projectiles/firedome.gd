@@ -96,6 +96,17 @@ const BURST_TICKS := 6.0
 const BURST_MOST := 5.0
 const BURST_REACH := 24.0
 const BURST_SECONDS := 0.35
+# THE SHOCKWAVE (0.183.0) - the owner: "need a shockwave after bubble pops".
+# As it bursts a wave runs out across the floor from its edge to SHOCK_REACH
+# times its width over SHOCK_SECONDS, fast and then slowing: the floor under
+# it bent outward (SHOCK_SHADER pushes what is drawn behind it SHOCK_BEND px)
+# and a rim of the heat's colour along its front, thinning and fading, with a
+# white flash as it pops (FLASH_SECONDS). Drawn on the floor, under everybody.
+const SHOCK_SECONDS := 0.6
+const SHOCK_REACH := 2.4
+const SHOCK_BAND := 14.0
+const SHOCK_BEND := 6.0
+const FLASH_SECONDS := 0.12
 const ABSORB_MOST := 1.0
 const HEAT_PER_BULLET := 0.04
 const HEAT_PER_TOUCH := 0.02
@@ -131,6 +142,26 @@ void fragment() {
 }
 """
 
+# What lies behind the wave, bent: only its front is drawn (the rest
+# discarded), the screen there sampled `bend` (in screen UV) further in.
+const SHOCK_SHADER := """shader_type canvas_item;
+render_mode unshaded;
+uniform sampler2D seen : hint_screen_texture, filter_linear;
+uniform float wave = 0.5;
+uniform float band = 0.05;
+uniform vec2 bend = vec2(0.0);
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float d = length(p);
+	float on = 1.0 - smoothstep(0.0, band, abs(d - wave));
+	if (on <= 0.0) {
+		discard;
+	}
+	vec2 out_way = p / max(d, 0.0001);
+	COLOR = vec4(texture(seen, SCREEN_UV - out_way * bend * on).rgb, 1.0);
+}
+"""
+
 var damage: int = 0
 var inferno: bool = false
 var cosmetic: bool = false
@@ -156,6 +187,8 @@ var _floor: Sprite2D = null
 var _turned: float = 0.0
 var _near: Node2D = null
 var _far: Node2D = null
+var _bend: ColorRect = null
+var _rim: Node2D = null
 static var _glow: CanvasItemMaterial = null
 # Recent burns, [point, age], drawn as sparks.
 var _sparks: Array = []
@@ -239,7 +272,7 @@ func advance(delta: float, pool: Variant = null) -> void:
 	if _burst_age >= 0.0:
 		_burst_age += delta
 		_show(delta)
-		if _burst_age >= BURST_SECONDS:
+		if _burst_age >= SHOCK_SECONDS:
 			queue_free()
 		return
 	_age += delta
@@ -385,6 +418,23 @@ func _build() -> void:
 	_far.material = _adding()
 	_back.add_child(_far)
 	_far.draw.connect(_draw_lasers.bind(_far, false))
+	# The shockwave, on the floor over the ring: the floor bent, its rim
+	# lit over that. Nothing until it bursts.
+	var bending := Shader.new()
+	bending.code = SHOCK_SHADER
+	var bent := ShaderMaterial.new()
+	bent.shader = bending
+	_bend = ColorRect.new()
+	_bend.name = "shockbend"
+	_bend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bend.material = bent
+	_bend.visible = false
+	_back.add_child(_bend)
+	_rim = Node2D.new()
+	_rim.name = "shockrim"
+	_rim.material = _adding()
+	_back.add_child(_rim)
+	_rim.draw.connect(_draw_shock)
 	# In front: the lasers' near side, over everybody (the glass is this node's
 	# own drawing, under them).
 	_near = Node2D.new()
@@ -417,6 +467,61 @@ func _show(delta: float) -> void:
 	_turned += TAU * delta / lerpf(TURN_SECONDS, HOT_TURN_SECONDS, heat)
 	_far.queue_redraw()
 	_near.queue_redraw()
+	_show_shock()
+
+
+func shock_reach() -> float:
+	"""How far the shockwave runs out, at its widest."""
+	return radius * SHOCK_REACH
+
+
+func shock_front() -> float:
+	"""Where the shockwave's front is now, from the middle (across: the floor
+	ring's squash takes it down the screen), or -1 before it pops."""
+	if _burst_age < 0.0:
+		return -1.0
+	var t: float = clampf(_burst_age / SHOCK_SECONDS, 0.0, 1.0)
+	return lerpf(radius, shock_reach(), 1.0 - pow(1.0 - t, 2.5))
+
+
+func _show_shock() -> void:
+	var front: float = shock_front()
+	_bend.visible = front >= 0.0 and _burst_age < SHOCK_SECONDS
+	_rim.queue_redraw()
+	if not _bend.visible:
+		return
+	var reach: float = shock_reach() + SHOCK_BAND
+	var squash: float = RING_HALF.y / RING_HALF.x
+	_bend.position = -Vector2(reach, reach * squash)
+	_bend.size = Vector2(reach, reach * squash) * 2.0
+	var fade: float = 1.0 - clampf(_burst_age / SHOCK_SECONDS, 0.0, 1.0)
+	var bent: ShaderMaterial = _bend.material as ShaderMaterial
+	bent.set_shader_parameter(&"wave", front / reach)
+	bent.set_shader_parameter(&"band", SHOCK_BAND / reach)
+	# SHOCK_BEND world px, in the screen's UV: the camera's zoom over the
+	# screen's size.
+	var screen: Vector2 = get_viewport_rect().size if is_inside_tree() else Vector2.ONE
+	var zoom: Vector2 = get_global_transform_with_canvas().get_scale().abs() if is_inside_tree() else Vector2.ONE
+	bent.set_shader_parameter(&"bend", zoom * SHOCK_BEND * fade / screen.max(Vector2.ONE))
+
+
+func _draw_shock() -> void:
+	"""The shockwave's rim: an ellipse on the floor at its front, the heat's
+	colour round a white heart, thinner and dimmer the further it has gone."""
+	var front: float = shock_front()
+	if front < 0.0 or _burst_age >= SHOCK_SECONDS:
+		return
+	var t: float = clampf(_burst_age / SHOCK_SECONDS, 0.0, 1.0)
+	var fade: float = pow(1.0 - t, 1.2)
+	var hot: Color = heat_colour()
+	var squash: float = RING_HALF.y / RING_HALF.x
+	_rim.draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, squash))
+	var thin: float = lerpf(1.0, 0.4, t)
+	_rim.draw_arc(Vector2.ZERO, front, 0.0, TAU, 96, Color(hot.r, hot.g, hot.b, 0.25 * fade), 16.0 * thin)
+	_rim.draw_arc(Vector2.ZERO, front, 0.0, TAU, 96, Color(hot.lightened(0.2).r, hot.lightened(0.2).g,
+		hot.lightened(0.2).b, 0.7 * fade), 6.0 * thin)
+	_rim.draw_arc(Vector2.ZERO, front, 0.0, TAU, 96, Color(1.0, 1.0, 1.0, fade), 2.0 * thin)
+	_rim.draw_set_transform(Vector2.ZERO)
 
 
 func _ring_point(turn: float, out: float = 1.0) -> Vector2:
@@ -459,9 +564,14 @@ func _draw_lasers(canvas: CanvasItem, near: bool) -> void:
 func _draw() -> void:
 	var hot: Color = heat_colour()
 	if _burst_age >= 0.0:
-		# The dome thrown out and gone.
+		# The dome thrown out and gone, with a white flash as it pops.
 		var t: float = clampf(_burst_age / BURST_SECONDS, 0.0, 1.0)
 		_draw_glass(hot, lerpf(1.0, (radius + BURST_REACH * 1.5) / radius, t), 1.0 - t)
+		if _burst_age < FLASH_SECONDS:
+			var flash: float = 1.0 - _burst_age / FLASH_SECONDS
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, RING_HALF.y / RING_HALF.x))
+			draw_circle(Vector2.ZERO, radius * lerpf(0.9, 1.3, 1.0 - flash), Color(1.0, 1.0, 1.0, 0.55 * flash))
+			draw_set_transform(Vector2.ZERO)
 	else:
 		_draw_glass(hot, 1.0, 1.0)
 	# Sparks where bullets burnt up.

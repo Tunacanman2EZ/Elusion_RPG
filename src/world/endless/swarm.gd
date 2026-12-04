@@ -279,11 +279,19 @@ const MARK_WRAP := 1 << 30
 const MERGE_TIERS := [1, 3, 9, 27, 81, 243, 729, 2187, 5000]
 const MERGE_SIZES := [1, 2, 3, 4, 6, 8, 12, 16, 20]
 const MERGE_MOST := 5000
-const MERGE_FIRST := 6.0
-const MERGE_REST := 1.5
+const MERGE_FIRST := 1.0
+const MERGE_REST := 0.5
 # Merges found in one step at the most (pairs in a cell), and taken in by one
 # big slime in one step at the most (as many as its size).
 const MERGE_A_STEP := 64
+# SLIMES MEET (0.183.0). The owner: "slimes need to merge faster", "i find
+# that alot of them hop around and are unable to merge". Measured
+# (zz/gatherbench.gd, stage 8, alone): 865 of the 1,100 on the map were
+# newborns still resting MERGE_FIRST (6 s then); with that cut, about 450
+# rested ones hopped in, each about 28 px from the nearest - past the CELL
+# that pairs them. So two rested slimes in one MEET_CELL square merge too,
+# the second into the first.
+const MEET_CELL := 32.0
 # A big slime's bite: one more touch for each BIG_TOUCH of a size over 1
 # (a 12x bites as 6.5 slimes would).
 const BIG_TOUCH := 0.5
@@ -311,9 +319,9 @@ const BODY_FOOT := 2.0
 # a coarse map (_build_pull(): PULL_CELL squares, each holding the biggest
 # magnet that reaches it), built once a step; each slime reads its own square.
 const PULL_CELL := 48.0
-const PULL_REACH_BASE := 8.0
+const PULL_REACH_BASE := 24.0
 const PULL_REACH := 12.0
-const PULL_BASE := 0.1
+const PULL_BASE := 0.25
 const PULL_GROW := 0.045
 const PULL_MOST := 1.0
 # THE TIDE PUSHES THE SLIMES (0.179.0). The owner: "water is not pushing
@@ -326,6 +334,20 @@ const PULL_MOST := 1.0
 const TIDE_GROUP := &"water_arena"
 const TIDE_PACK := 14.0
 const WADE := 0.55
+# THE LAVA PUSHES THE SLIMES (0.183.0). The owner: "we might want to push
+# enemies with the lava also". The Fire boss's lava (firearena.gd, LAVA_GROUP)
+# rises from the room's edges to leave only its middle dry (dry()): a slime it
+# reaches is carried to the dry ground's edge, packed within LAVA_PACK of it -
+# never left in the lava, rising or risen - and one born in it comes up there
+# too. Not where the Earth boss's box holds it back (its in_lava()), and, as
+# with the tide, elites and bosses walk on.
+const LAVA_GROUP := &"fire_arena"
+const LAVA_PACK := 12.0
+# THE BIG ONES ARE HEAVY (0.183.0). The owner: "large slimes were wondering
+# around". A big one was shoved by the little ones round it as hard as they
+# shove each other - a cell's crowd and the room near the player, several
+# strides a step in a crush - so it drifted where they pushed it. Each of
+# those shoves is now divided by its size: a 20x is moved a twentieth as much.
 
 # Floor it may stand on, and rectangles it must stay out of (the corridor).
 var arena: Rect2 = Rect2(0, 0, 1024, 768)
@@ -511,6 +533,10 @@ var size_x := PackedFloat32Array()  # its size, times a slime (MERGE_SIZES); 1 p
 var _clock: float = 0.0
 var _m_stamp := PackedInt32Array()  # a cell's step number, when it has an owner
 var _m_owner := PackedInt32Array()  # the first rested slime in the cell this step
+var _meet_stamp := PackedInt32Array()  # the same in MEET_CELL squares
+var _meet_owner := PackedInt32Array()
+var _mw: int = 1
+var _mh: int = 1
 var _pairs := PackedInt32Array()
 var _bigs := PackedInt32Array()
 # Ever a big one in this node's life: from then on every write sends sizes.
@@ -526,6 +552,11 @@ var _ph: int = 1
 var _tide_rects: Array[Rect2] = []
 var _tide_sides := PackedInt32Array()
 var _tide_coming := PackedByteArray()
+# THE LAVA this step: each fire arena's room and what it leaves dry, and the
+# arena (for its in_lava(), asked only of a slime in it).
+var _lava_rooms: Array[Rect2] = []
+var _lava_dry: Array[Rect2] = []
+var _lava_arenas: Array[Node] = []
 # The party's other players this step, those on the arena's floor (`others`).
 var _others_now := PackedVector2Array()
 
@@ -694,6 +725,11 @@ func set_arena(rect: Rect2) -> void:
 	_m_stamp.resize(_gw * _gh)
 	_m_stamp.fill(0)
 	_m_owner.resize(_gw * _gh)
+	_mw = maxi(1, int(ceil(rect.size.x / MEET_CELL)))
+	_mh = maxi(1, int(ceil(rect.size.y / MEET_CELL)))
+	_meet_stamp.resize(_mw * _mh)
+	_meet_stamp.fill(0)
+	_meet_owner.resize(_mw * _mh)
 	_pw = maxi(1, int(ceil(rect.size.x / PULL_CELL)))
 	_ph = maxi(1, int(ceil(rect.size.y / PULL_CELL)))
 	_pull_owner.resize(_pw * _ph)
@@ -824,6 +860,12 @@ func _place(i: int, spot: Vector2, sway: float, number: int, health: float, land
 	size_x[i] = 1.0
 	if not _tide_rects.is_empty():
 		_float_up(i)
+	if not _lava_rooms.is_empty():
+		var out: Vector2 = out_of_lava(Vector2(px[i], py[i]), phase[i])
+		px[i] = out.x
+		py[i] = out.y
+		bx[i] = out.x
+		by[i] = out.y
 	alive += 1
 
 
@@ -1136,6 +1178,9 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 	var gh: int = _gh
 	var gw1: int = gw - 1
 	var gh1: int = gh - 1
+	var mw: int = _mw
+	var mw1: int = _mw - 1
+	var mh1: int = _mh - 1
 	var tx: float = target.x
 	var ty: float = target.y
 	# The near ones' hash: ROOM-sized cells over the square round the player.
@@ -1173,6 +1218,14 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 					if _m_stamp[c] != stamp:
 						_m_stamp[c] = stamp
 						_m_owner[c] = i
+						# SLIMES MEET: alone in its cell, it looks a square wider.
+						var m: int = clampi(int((y - oy) / MEET_CELL), 0, mh1) * mw + clampi(int((x - ox) / MEET_CELL), 0, mw1)
+						if _meet_stamp[m] != stamp:
+							_meet_stamp[m] = stamp
+							_meet_owner[m] = i
+						elif _pairs.size() < MERGE_A_STEP * 2:
+							_pairs.append(_meet_owner[m])
+							_pairs.append(i)
 					elif _pairs.size() < MERGE_A_STEP * 2:
 						_pairs.append(_m_owner[c])
 						_pairs.append(i)
@@ -1216,6 +1269,7 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 		_merge_found(stamp)
 		_build_pull(stamp)
 	_find_tides()
+	_find_lava()
 
 
 func _merge_found(stamp: int) -> void:
@@ -1293,6 +1347,49 @@ func _find_tides() -> void:
 		_tide_rects.append(r)
 		_tide_sides.append(int(water.get("side")))
 		_tide_coming.append(1 if bool(water.call("coming_in")) else 0)
+
+
+func _find_lava() -> void:
+	"""THE LAVA: every Fire boss's risen lava in this step, as firearena.gd
+	has it on this screen."""
+	_lava_rooms.clear()
+	_lava_dry.clear()
+	_lava_arenas.clear()
+	if not is_inside_tree():
+		return
+	for fire in get_tree().get_nodes_in_group(LAVA_GROUP):
+		if float(fire.get("lava")) <= 0.0 or not fire.has_method("dry"):
+			continue
+		var room: Rect2 = fire.get("_room")
+		if not room.has_area():
+			continue
+		_lava_rooms.append(room)
+		_lava_dry.append(fire.call("dry"))
+		_lava_arenas.append(fire)
+
+
+static func lava_shore(at: Vector2, dry: Rect2, pack: float) -> Vector2:
+	"""The nearest point of the dry ground `dry`, `pack` px in from its edge
+	(at most half of it), for a point in the lava."""
+	var inset: Vector2 = Vector2(minf(pack, dry.size.x * 0.5), minf(pack, dry.size.y * 0.5))
+	return Vector2(clampf(at.x, dry.position.x + inset.x, dry.end.x - inset.x),
+		clampf(at.y, dry.position.y + inset.y, dry.end.y - inset.y))
+
+
+func out_of_lava(at: Vector2, packed: float = 0.0) -> Vector2:
+	"""Where a slime at `at` stands once the lava has had it: on the dry
+	ground's edge, 1 + `packed` x LAVA_PACK px in, if it was in the lava;
+	where it was if not."""
+	for k in _lava_rooms.size():
+		var room: Rect2 = _lava_rooms[k]
+		var dry: Rect2 = _lava_dry[k]
+		if not room.has_point(at) or dry.has_point(at):
+			continue
+		var fire: Node = _lava_arenas[k]
+		if is_instance_valid(fire) and fire.has_method("in_lava") and not bool(fire.call("in_lava", at)):
+			continue
+		return lava_shore(at, dry, 1.0 + packed * LAVA_PACK)
+	return at
 
 
 static func tide_front(r: Rect2, from_side: int, pack: float) -> Vector2:
@@ -1401,6 +1498,7 @@ func _move_some(count: int) -> void:
 	var aox: float = arena.position.x
 	var aoy: float = arena.position.y
 	var n_tides: int = _tide_rects.size()
+	var n_lava: int = _lava_rooms.size()
 	for i in range(from, to):
 		var s: int = state[i]
 		if s == 0:
@@ -1480,7 +1578,9 @@ func _move_some(count: int) -> void:
 			var dn: int = _grid[c + gw] if c < last_row else here
 			# Against the player it is shoved half as hard: the ring round
 			# them settles instead of churning.
-			var shove: float = push * (0.5 if against else 1.0)
+			# THE BIG ONES ARE HEAVY: every crowd's shove divided by its size.
+			var heavy: float = 1.0 / size_x[i] if had_big else 1.0
+			var shove: float = push * (0.5 if against else 1.0) * heavy
 			mx += float(l - r) * shove
 			my += float(u - dn) * shove
 			# Away from the middle of the others in its cell; one standing on
@@ -1493,12 +1593,13 @@ func _move_some(count: int) -> void:
 				ax = cos(phase[i] * TAU)
 				ay = sin(phase[i] * TAU)
 				apart = 1.0
-			var others_in: float = float(here - 1)
+			var others_in: float = float(here - 1) * heavy
 			mx += ax / apart * spread * others_in
 			my += ay / apart * spread * others_in
-		# Its own room, if it is near (_make_room()).
-		mx += _rx[i] * ROOM_PUSH * step
-		my += _ry[i] * ROOM_PUSH * step
+		# Its own room, if it is near (_make_room()) - a big one heavy too.
+		var weight: float = 1.0 / size_x[i] if had_big else 1.0
+		mx += _rx[i] * ROOM_PUSH * step * weight
+		my += _ry[i] * ROOM_PUSH * step * weight
 		# THE MAGNET: toward the merged slime with the most inside that
 		# reaches its square, if it holds more than this one.
 		if pulling:
@@ -1545,6 +1646,11 @@ func _move_some(count: int) -> void:
 					x = bx[i] + (x - bx[i]) * WADE
 					y = by[i] + (y - by[i]) * WADE
 				break
+		# THE LAVA: out to the dry ground's edge.
+		if n_lava > 0:
+			var shore: Vector2 = out_of_lava(Vector2(x, y), phase[i])
+			x = clampf(shore.x, left, right)
+			y = clampf(shore.y, top, bottom)
 		if y >= ky0 and y <= ky1 and x >= kx0 and x <= kx1:
 			for rect in _kept_rects:
 				# Its walls' width further out at the sides (HELD_OUT_SIDES).

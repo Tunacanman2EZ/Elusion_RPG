@@ -352,6 +352,7 @@ func _run_all() -> void:
 	await _test_the_gold_staff_rolls()
 	await _test_the_mages_new_kit()
 	await _test_the_tanks_fire_dome()
+	await _test_slimes_meet_and_the_lava()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()
 	_test_the_table_never_traps_a_ball()

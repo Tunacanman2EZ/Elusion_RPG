@@ -75,6 +75,8 @@ const SHADER_CODE := [
 	["res://src/enemies/baseenemy.gd", "FROST_SHADER", [Mode.QUAD]],
 	# The tank's fire dome's floor ring in the heat's colour (0.182.0).
 	["res://src/projectiles/firedome.gd", "HEAT_SHADER", [Mode.QUAD]],
+	# Its shockwave, bending the floor behind it (0.183.0).
+	["res://src/projectiles/firedome.gd", "SHOCK_SHADER", [Mode.QUAD]],
 ]
 
 # Written in code and drawn from the first frame, so never first in a fight.
