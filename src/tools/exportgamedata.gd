@@ -2177,6 +2177,25 @@ func _export_combat(_items: Array) -> Dictionary:
 				var stick_consts: Dictionary = stick_script.get_script_constant_map() if stick_script != null else {}
 				row["dynamite_field_share"] = float(stick_consts.get("FIELD_SHARE", 0.0))
 				row["dynamite_field_every"] = float(stick_consts.get("FIELD_EVERY", 1.0))
+				# THE FIRE DOME (0.182.0, firedome.gd): right-click, any weapon,
+				# once a dome_cooldown. Its edge bites a ring tick every
+				# dome_edge_every for dome_seconds, up to dome_edge_most times
+				# as hard; its burst is dome_burst_ticks ring ticks up to
+				# dome_burst_most times; with Dynamite the Inferno lasts
+				# dome_inferno_size times as long and adds what it took, up to
+				# dome_absorb_most of the burst again, and the 10% throws
+				# dome_sticks sticks round it.
+				var dome_script: Script = load("res://src/projectiles/firedome.gd") as Script
+				var dome_consts: Dictionary = dome_script.get_script_constant_map() if dome_script != null else {}
+				row["dome_cooldown"] = float(tank_consts.get("DOME_COOLDOWN", 0.0))
+				row["dome_sticks"] = int(tank_consts.get("DOME_STICKS", 0))
+				row["dome_seconds"] = float(dome_consts.get("SECONDS", 0.0))
+				row["dome_edge_every"] = float(dome_consts.get("EDGE_EVERY", 1.0))
+				row["dome_edge_most"] = float(dome_consts.get("EDGE_MOST", 1.0))
+				row["dome_burst_ticks"] = float(dome_consts.get("BURST_TICKS", 0.0))
+				row["dome_burst_most"] = float(dome_consts.get("BURST_MOST", 1.0))
+				row["dome_absorb_most"] = float(dome_consts.get("ABSORB_MOST", 0.0))
+				row["dome_inferno_size"] = float(dome_consts.get("INFERNO_SIZE", 1.0))
 		classes[class_id] = row
 		node.free()
 

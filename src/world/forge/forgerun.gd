@@ -270,9 +270,10 @@ const CHEST_BECKON := Rect2(CENTRE - Vector2(320, 320), Vector2(640, 640))
 const WALK_LINGER := 3.0
 const WALK_REPAINT := 0.1
 # The aura's ellipse when it cannot be read off the tank (tank.tscn: a capsule
-# 42.3 round and 147.6 long, laid on its side, 13.5 px over his feet).
+# 42.3 round and 147.6 long, laid on its side, centred on his feet - his
+# soles, 18 px over his origin - since 0.182.0).
 const AURA_HALF := Vector2(73.8, 42.3)
-const AURA_OFFSET := Vector2(-0.9, -13.5)
+const AURA_OFFSET := Vector2(-0.5, -18.0)
 
 # ---- THE SMITH'S STORY (0.123.0) ----------------------------------------------
 const Field := preload("res://src/world/field.gd")

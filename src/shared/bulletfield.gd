@@ -198,6 +198,28 @@ var swirl_at: Vector2 = Vector2.ZERO
 var swirl_radius: float = 0.0
 var swirl_rate: float = 0.0
 
+# THE TANK'S FIRE DOME (0.182.0, firedome.gd). A bullet that comes inside a
+# dome's outline - half an ellipse `up` tall over the floor's, `half` wide and
+# `down` deep - burns up on it - where it burnt is kept for the dome to read
+# (take_dome()), with what it would have hit for - so whoever stands inside is
+# safe. A bouncing dome (the Inferno) throws a bullet heading in straight back
+# out, the mirrors' white, and harmless (its damage -1, which no hit counts);
+# one already heading out is left to go. No dome, nothing extra a step; with
+# one, a bullet outside the box round every dome (_dome_box) costs four
+# comparisons, and only one inside it is measured (_in_a_dome()).
+const DOMES_MOST: int = 8
+var _domes: int = 0
+# The slots standing, and the box round all of them.
+var _dome_order: PackedInt32Array = PackedInt32Array()
+var _dome_box: Rect2 = Rect2()
+var _dome_at: PackedVector2Array = PackedVector2Array()
+# Each dome's half-width, height over its middle and depth under it.
+var _dome_size: PackedVector3Array = PackedVector3Array()
+var _dome_bounce: PackedByteArray = PackedByteArray()
+var _dome_live: PackedByteArray = PackedByteArray()
+var _dome_burnt: Array[PackedVector2Array] = []
+var _dome_damage: PackedInt32Array = PackedInt32Array()
+
 
 func _ready() -> void:
 	_pos.resize(capacity)
@@ -292,6 +314,95 @@ func set_mirror(k: int, point: Vector2, normal: Vector2) -> void:
 		_mirror_normal.resize(MIRRORS_MOST)
 	_mirror_point[k] = point
 	_mirror_normal[k] = normal.normalized()
+
+
+func add_dome(at: Vector2, half: float, up: float, down: float, bounce: bool) -> int:
+	"""A dome at `at`: bullets inside its outline burn up (or, bouncing, are
+	thrown back). Its slot, or -1 when DOMES_MOST stand already."""
+	if _dome_live.size() < DOMES_MOST:
+		_dome_at.resize(DOMES_MOST)
+		_dome_size.resize(DOMES_MOST)
+		_dome_bounce.resize(DOMES_MOST)
+		_dome_live.resize(DOMES_MOST)
+		_dome_damage.resize(DOMES_MOST)
+		_dome_burnt.resize(DOMES_MOST)
+	for k in DOMES_MOST:
+		if _dome_live[k] == 0:
+			_dome_at[k] = at
+			_dome_size[k] = Vector3(half, up, down)
+			_dome_bounce[k] = 1 if bounce else 0
+			_dome_live[k] = 1
+			_dome_damage[k] = 0
+			_dome_burnt[k] = PackedVector2Array()
+			_domes += 1
+			_box_the_domes()
+			return k
+	return -1
+
+
+func drop_dome(k: int) -> void:
+	if k >= 0 and k < _dome_live.size() and _dome_live[k] == 1:
+		_dome_live[k] = 0
+		_dome_burnt[k] = PackedVector2Array()
+		_domes -= 1
+		_box_the_domes()
+
+
+func _box_the_domes() -> void:
+	_dome_order.clear()
+	_dome_box = Rect2()
+	for k in _dome_live.size():
+		if _dome_live[k] == 0:
+			continue
+		var size: Vector3 = _dome_size[k]
+		var box := Rect2(_dome_at[k] - Vector2(size.x, size.y), Vector2(size.x * 2.0, size.y + size.z))
+		_dome_box = box if _dome_order.is_empty() else _dome_box.merge(box)
+		_dome_order.append(k)
+
+
+func take_dome(k: int) -> PackedVector2Array:
+	"""Where bullets burnt (or bounced) on dome k since the last asking."""
+	if k < 0 or k >= _dome_live.size() or _dome_live[k] == 0:
+		return PackedVector2Array()
+	var burnt: PackedVector2Array = _dome_burnt[k]
+	_dome_burnt[k] = PackedVector2Array()
+	return burnt
+
+
+func dome_damage(k: int) -> int:
+	"""What the bullets dome k took would have hit for, all told."""
+	return _dome_damage[k] if k >= 0 and k < _dome_damage.size() else 0
+
+
+static func dome_face(from_middle: Vector2, size: Vector3) -> Vector2:
+	"""Which way a dome's outline faces at a point `from_middle` of its middle:
+	out, square to the half-ellipse it is in. ZERO is the middle itself."""
+	var deep: float = size.y if from_middle.y < 0.0 else size.z
+	return Vector2(from_middle.x / (size.x * size.x), from_middle.y / (deep * deep)).normalized()
+
+
+static func in_dome(from_middle: Vector2, size: Vector3) -> bool:
+	"""Whether a point `from_middle` of a dome's middle is inside its outline."""
+	var deep: float = size.y if from_middle.y < 0.0 else size.z
+	var across: float = from_middle.x / size.x
+	var along: float = from_middle.y / deep
+	return across * across + along * along < 1.0
+
+
+func _in_a_dome(i: int, drawn: Vector2, velocity: Vector2) -> int:
+	# Which dome bullet i is inside, or -1. Asked only of a bullet inside the
+	# box round them all; in_dome() written out, as step() writes _shape().
+	for k in _dome_order:
+		var size: Vector3 = _dome_size[k]
+		var from_middle: Vector2 = drawn - _dome_at[k]
+		var across: float = from_middle.x / size.x
+		var along: float = from_middle.y / (size.y if from_middle.y < 0.0 else size.z)
+		if across * across + along * along >= 1.0:
+			continue
+		if _dome_bounce[k] == 1 and (_damage[i] < 0 or velocity.dot(dome_face(from_middle, size)) >= 0.0):
+			continue
+		return k
+	return -1
 
 
 func is_wall(at: Vector2) -> bool:
@@ -441,6 +552,11 @@ func step(delta: float, target: Vector2, target_radius: float, graze_radius: flo
 	var walled: bool = not _walls.is_empty()
 	var blowing: bool = wind != Vector2.ZERO or swirl_radius > 0.0
 	var swirl_reach: float = swirl_radius * swirl_radius
+	var domed: bool = _domes > 0
+	var dome_left: float = _dome_box.position.x
+	var dome_top: float = _dome_box.position.y
+	var dome_right: float = _dome_box.end.x
+	var dome_bottom: float = _dome_box.end.y
 	var i: int = 0
 	while i < count:
 		var velocity: Vector2 = _vel[i]
@@ -506,9 +622,32 @@ func step(delta: float, target: Vector2, target_radius: float, graze_radius: flo
 				_buffer[tinted + 9] = BOUNCED_COLOUR.g
 				_buffer[tinted + 10] = BOUNCED_COLOUR.b
 				reshape = true
+		if domed and drawn.x > dome_left and drawn.x < dome_right and drawn.y > dome_top and drawn.y < dome_bottom:
+			# THE FIRE DOME (see the top).
+			var d: int = _in_a_dome(i, drawn, velocity)
+			if d >= 0:
+				var burnt: PackedVector2Array = _dome_burnt[d]
+				burnt.append(drawn)
+				_dome_burnt[d] = burnt
+				_dome_damage[d] += maxi(_damage[i], 1)
+				if _dome_bounce[d] == 0:
+					_remove(i)
+					continue
+				var face: Vector2 = dome_face(drawn - _dome_at[d], _dome_size[d])
+				velocity -= 2.0 * velocity.dot(face) * face
+				_vel[i] = velocity
+				_turn[i] = -turn
+				_damage[i] = -1
+				at = _pos[i]
+				drawn = at if _sway_rate[i] == 0.0 else _drawn(i, at, velocity, age)
+				var lit: int = i * STRIDE
+				_buffer[lit + 8] = BOUNCED_COLOUR.r
+				_buffer[lit + 9] = BOUNCED_COLOUR.g
+				_buffer[lit + 10] = BOUNCED_COLOUR.b
+				reshape = true
 		var reach: float = _radius[i] + target_radius
 		var gap_squared: float = drawn.distance_squared_to(target)
-		if gap_squared < reach * reach and not untouchable:
+		if gap_squared < reach * reach and not untouchable and _damage[i] >= 0:
 			hits.append(Vector2i(_damage[i], _element[i]))
 			hit_source.append(_source[i])
 			hit_from.append(drawn if velocity.length_squared() < 1.0

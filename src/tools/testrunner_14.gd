@@ -2166,8 +2166,8 @@ func _test_the_mages_new_kit() -> void:
 	var stand_in: CharacterBody2D = _kit_dummy(arena, pic_at + Vector2(8, 0))
 	for i in 4:
 		await get_tree().physics_frame
-	check("on the wire: \"chain\" the last kind, and a meteor's kind in its flags",
-		RemoteAttacks.KINDS[-1] == "chain" and RemoteAttacks.meteor_element(RemoteAttacks.meteor_flags(Meteor.ICE, false)) == Meteor.ICE
+	check("on the wire: \"chain\" after the barrier's \"ring\" (the tank's \"dome\" after it since 0.182.0), and a meteor's kind in its flags",
+		RemoteAttacks.KINDS.find("chain") == RemoteAttacks.KINDS.find("ring") + 1 and RemoteAttacks.meteor_element(RemoteAttacks.meteor_flags(Meteor.ICE, false)) == Meteor.ICE
 		and RemoteAttacks.meteor_element(RemoteAttacks.meteor_flags(Meteor.SHOCK, false)) == Meteor.SHOCK
 		and RemoteAttacks.meteor_element(RemoteAttacks.meteor_flags(Meteor.FIRE, true)) == Meteor.FIRE
 		and RemoteAttacks.meteor_flags(Meteor.FIRE, true) & RemoteAttacks.FLAG_GIANT != 0)
@@ -2211,3 +2211,292 @@ func _test_the_mages_new_kit() -> void:
 		mark.queue_free()
 	await get_tree().process_frame
 	print("  the mage's kit: done")
+
+
+func _test_the_tanks_fire_dome() -> void:
+	section("THE TANK'S FIRE DOME - right-click, his fire ring, lasers round it, a glass dome, heat, burst, Inferno (0.182.0)")
+	const Tank := preload("res://src/characters/tank.gd")
+	const FireDome := preload("res://src/projectiles/firedome.gd")
+	const ForgeRun := preload("res://src/world/forge/forgerun.gd")
+	const HitSource := preload("res://src/shared/hitsource.gd")
+	var scene_had: int = get_tree().current_scene.get_child_count()
+	var arena := Node2D.new()
+	add_child(arena)
+	var base := Vector2(-139000.0, 81000.0)
+	var tank: Node2D = (load("res://scene/characters/tank.tscn") as PackedScene).instantiate()
+	arena.add_child(tank)
+	tank.set_physics_process(false)
+	tank.global_position = base
+	tank.set("spawn_parent_override", arena)
+	tank.set("equipped", {})
+	tank.set("max_mana", 1000)
+	tank.set("mana", 1000)
+
+	# ---- THE AURA, CENTRED --------------------------------------------------
+	var fire: Node2D = tank.get_node(^"firering") as Node2D
+	var own: Node2D = tank.get_node(^"ring") as Node2D
+	var shape: CollisionShape2D = tank.get_node(^"aura/collisionshape2d") as CollisionShape2D
+	var feet: Vector2 = tank.call("aim_ring_feet")
+	var fire_middle: Vector2 = fire.position + FireDome.RING_MIDDLE * fire.scale
+	var aura_middle: Vector2 = (shape.get_parent() as Node2D).position + shape.position
+	check("the tank's fire ring, his small ring and the aura's reach all have their middle on his feet (the owner: \"tanks aura is not symetrical\")",
+		feet.is_equal_approx(Vector2(-0.5, -18.0)) and fire_middle.is_equal_approx(feet) and aura_middle.is_equal_approx(feet)
+		and ForgeRun.AURA_OFFSET.is_equal_approx(feet), [feet, fire_middle, aura_middle])
+	check("  and the fire ring's art is scaled the same both ways, as the dome draws it",
+		is_equal_approx(fire.scale.x, fire.scale.y) and is_equal_approx(fire.scale.x, FireDome.AURA_SCALE), fire.scale)
+
+	# ---- THE RIGHT-CLICK ----------------------------------------------------
+	check("the touch pad's skill button is the tank's Dome, and the loop reads right-click (or it) every frame",
+		str(tank.call("touch_skill_name")) == "Dome"
+		and _func_body(_code_src("res://src/characters/tank.gd"), "func _physics_process(").contains(
+			"_dome_click(delta, right_click_held() or TouchControls.skill_fired)"))
+	tank.set("dome_sticks_chance", 1.0)
+	tank.set("dome_inferno_chance", 1.0)
+	var made: Dictionary = tank.call("_dome_click", 0.0, true)
+	var dome: Node2D = made.get("dome") as Node2D
+	check("a right-click plants a dome on his feet, any weapon, for 40 mana and a 10 s cooldown - and rolls nothing without Dynamite",
+		str(made.get("kind")) == "dome" and dome != null and dome.global_position.is_equal_approx(base + feet)
+		and not bool(dome.get("inferno")) and (made.get("sticks") as Array).is_empty()
+		and int(tank.get("mana")) == 1000 - Tank.DOME_MANA
+		and is_equal_approx(float(tank.get("dome_cooldown_left")), float(tank.call("hasten", Tank.DOME_COOLDOWN))), made)
+	var held: Dictionary = tank.call("_dome_click", 0.1, true)
+	tank.call("_dome_click", 0.1, false)
+	var cooling: Dictionary = tank.call("_dome_click", 0.1, true)
+	check("  held, nothing more; clicked again while it cools down, nothing, and it says when",
+		held.is_empty() and cooling.is_empty() and int(tank.get("mana")) == 1000 - Tank.DOME_MANA
+		and str(tank.call("dome_refusal")).begins_with("Dome ready in"))
+	tank.set("dome_cooldown_left", 0.0)
+	tank.set("mana", Tank.DOME_MANA - 1)
+	check("  and short of mana it says so", str(tank.call("dome_refusal")) == "Not enough mana")
+	tank.set("mana", 1000)
+	if dome != null:
+		dome.queue_free()
+
+	# ---- WHAT IT IS ---------------------------------------------------------
+	var at := base + Vector2(0, 2000)
+	var d1: Node2D = FireDome.spawn(arena, at, 10, false, false, null)
+	d1.set_physics_process(false)
+	var outline: Vector3 = d1.call("size")
+	check("as wide as his fire ring, as deep in front as the ring is, and 0.8 of its width tall",
+		is_equal_approx(FireDome.RADIUS, FireDome.RING_HALF.x * FireDome.AURA_SCALE)
+		and is_equal_approx(outline.x, FireDome.RADIUS) and is_equal_approx(outline.y, FireDome.RADIUS * FireDome.HEIGHT)
+		and is_equal_approx(outline.z, FireDome.RADIUS * FireDome.RING_HALF.y / FireDome.RING_HALF.x), outline)
+	check("its outline: half an ellipse over the floor ring, the floor ring's own under",
+		BulletField.in_dome(Vector2(0, -outline.y + 2), outline) and not BulletField.in_dome(Vector2(0, -outline.y - 2), outline)
+		and BulletField.in_dome(Vector2(0, outline.z - 2), outline) and not BulletField.in_dome(Vector2(0, outline.z + 2), outline)
+		and BulletField.in_dome(Vector2(outline.x - 2, 0), outline) and not BulletField.in_dome(Vector2(outline.x + 2, 0), outline))
+	var floor_ring: Sprite2D = d1.get("_floor") as Sprite2D
+	var aura_art: Texture2D = ((fire as AnimatedSprite2D).sprite_frames.get_frame_texture(&"firering", 0) as AtlasTexture).atlas
+	check("made of his fire ring - the aura's own art, on the floor under everybody - lasers round it and a glass dome over them",
+		floor_ring != null and floor_ring.texture == aura_art and floor_ring.material is ShaderMaterial
+		and (d1.get("_back") as Node2D).z_index == FireDome.FLOOR_Z and d1.z_index == FireDome.FRONT_Z
+		and FireDome.LASERS == 3 and d1.get_node_or_null(^"nearlasers") != null)
+	check("  the Endless's swarm finds it (swarm_focus) as far as its burst reaches",
+		d1.is_in_group(&"swarm_focus") and is_equal_approx(float(d1.call("swarm_reach")), FireDome.RADIUS + FireDome.BURST_REACH))
+
+	# ---- THE HEAT -----------------------------------------------------------
+	d1.set("heat", 0.0)
+	var cold: Color = d1.call("heat_colour")
+	var cold_edge: float = d1.call("edge_multiplier")
+	var cold_burst: float = d1.call("burst_multiplier")
+	d1.set("heat", 1.0)
+	var hot: Color = d1.call("heat_colour")
+	check("heat is its colour - the fire ring's orange cold, blue at full - and its edge burns up to 3x, its burst up to 5x",
+		cold.is_equal_approx(FireDome.HEAT_COLOURS[0]) and hot.is_equal_approx(FireDome.HEAT_COLOURS[3])
+		and is_equal_approx(cold_edge, 1.0) and is_equal_approx(float(d1.call("edge_multiplier")), 3.0)
+		and is_equal_approx(cold_burst, 1.0) and is_equal_approx(float(d1.call("burst_multiplier")), 5.0))
+	d1.set("heat", 0.0)
+
+	# ---- THE EDGE -----------------------------------------------------------
+	var inside: CharacterBody2D = _kit_dummy(arena, at + Vector2(0, -20))
+	var on_edge: CharacterBody2D = _kit_dummy(arena, at + Vector2(FireDome.RADIUS + 4.0, 0))
+	var outside: CharacterBody2D = _kit_dummy(arena, at + Vector2(FireDome.RADIUS + 40.0, 0))
+	for i in 4:
+		await get_tree().physics_frame
+	var pool: Array = [inside, on_edge, outside]
+	d1.call("advance", 0.0, pool)
+	check("a monster inside it or touching its edge burns - a ring tick of fire - and heats it; one further out does not",
+		inside.get("taken") == [[10, Element.Type.FIRE]] and on_edge.get("taken") == [[10, Element.Type.FIRE]]
+		and (outside.get("taken") as Array).is_empty() and int(d1.get("touches")) == 2
+		and is_equal_approx(float(d1.get("heat")), 2.0 * FireDome.HEAT_PER_TOUCH),
+		[inside.get("taken"), on_edge.get("taken"), outside.get("taken"), d1.get("heat")])
+	d1.call("advance", FireDome.EDGE_EVERY * 0.5, pool)
+	var waited: bool = (inside.get("taken") as Array).size() == 1
+	d1.set("heat", 1.0)
+	d1.call("advance", FireDome.EDGE_EVERY * 0.5, pool)
+	check("  every EDGE_EVERY, not every tick - and hot, three times as hard",
+		waited and (inside.get("taken") as Array).size() == 2 and int((inside.get("taken") as Array)[1][0]) == 30,
+		inside.get("taken"))
+
+	# ---- THE BURST ----------------------------------------------------------
+	for body in pool:
+		body.set("taken", [])
+	d1.call("advance", FireDome.SECONDS, pool)
+	var burst_hit: int = roundi(10 * FireDome.BURST_TICKS * FireDome.BURST_MOST)
+	check("when it ends it bursts: fire on everything within BURST_REACH of its edge, 6 ring ticks - 5x at full heat",
+		inside.get("taken") == [[burst_hit, Element.Type.FIRE]] and on_edge.get("taken") == [[burst_hit, Element.Type.FIRE]]
+		and (outside.get("taken") as Array).is_empty() and int(d1.get("burst_hits")) == 2,
+		[inside.get("taken"), outside.get("taken"), burst_hit])
+	d1.call("advance", FireDome.BURST_SECONDS + 0.01, pool)
+	check("  and is gone after its burst's ring", d1.is_queued_for_deletion())
+
+	# ---- BULLETS ------------------------------------------------------------
+	var field := BulletField.new()
+	arena.add_child(field)
+	field.bounds = Rect2(-1000, -1000, 2000, 2000)
+	var slot: int = field.add_dome(Vector2.ZERO, outline.x, outline.y, outline.z, false)
+	field.spawn(Vector2(-200, 0), 0.0, 400.0, Color.RED, false, 0.0, 0.0, 14.0, 7, 0)
+	field.spawn(Vector2(-200, 200), 0.0, 400.0, Color.RED, false, 0.0, 0.0, 14.0, 7, 0)
+	var struck: int = 0
+	for i in 20:
+		struck += field.step(0.05, Vector2(0, -10), 8.0, 0.0, false).x
+	var burnt: PackedVector2Array = field.take_dome(slot)
+	check("a bullet that comes into its outline burns up, where and for how much it would have hit written down; one going by does not",
+		field.count == 1 and burnt.size() == 1 and absf(burnt[0].x + outline.x) < 22.0 and field.dome_damage(slot) == 7
+		and struck == 0 and field.position_of(0).y > 100.0, [field.count, burnt, struck])
+	check("  so whoever stands inside is safe from them; asked again, nothing new", field.take_dome(slot).is_empty())
+	field.drop_dome(slot)
+	field.clear()
+	field.spawn(Vector2(-200, 0), 0.0, 400.0, Color.RED, false, 0.0, 0.0, 14.0, 7, 0)
+	for i in 20:
+		field.step(0.05, Vector2(0, 600), 8.0, 0.0, false)
+	check("  taken away, bullets pass where it stood, and the field asks nothing more of a step",
+		field.count == 1 and int(field.get("_domes")) == 0
+		and _func_body(_code_src("res://src/shared/bulletfield.gd"), "func step(").contains("var domed: bool = _domes > 0")
+		and _func_body(_code_src("res://src/shared/bulletfield.gd"), "func step(").contains("if domed and drawn.x > dome_left"))
+	field.clear()
+	var bouncy: int = field.add_dome(Vector2.ZERO, outline.x, outline.y, outline.z, true)
+	field.spawn(Vector2(-200, 0), 0.0, 400.0, Color.RED, false, 0.0, 0.0, 14.0, 7, 0)
+	field.spawn(Vector2(0, -20), 0.0, 400.0, Color.RED, false, 0.0, 0.0, 14.0, 7, 0)
+	var bounced_struck: int = 0
+	for i in 20:
+		bounced_struck += field.step(0.05, Vector2(-300, 0), 8.0, 0.0, false).x
+	var back_one: int = 0 if field.position_of(0).x < field.position_of(1).x else 1
+	check("the Inferno's dome throws a bullet coming in back out, white and harmless - it passes through a player - and keeps its damage",
+		field.count == 2 and field.velocity_of(back_one).x < 0.0 and field.damage_of(back_one) == -1
+		and field.colour_of(back_one).is_equal_approx(BulletField.BOUNCED_COLOUR) and bounced_struck == 0
+		and field.dome_damage(bouncy) == 7 and field.take_dome(bouncy).size() == 1,
+		[field.count, field.velocity_of(back_one), field.damage_of(back_one), bounced_struck])
+	check("  and lets one already going out go", field.velocity_of(1 - back_one).x > 0.0 and field.damage_of(1 - back_one) == 7)
+	field.drop_dome(bouncy)
+	field.clear()
+
+	# ---- THE DOME READS ITS FIELD -------------------------------------------
+	var at2 := base + Vector2(0, 4000)
+	var d2: Node2D = FireDome.spawn(arena, at2, 10, false, false, null)
+	d2.set_physics_process(false)
+	d2.call("_let_go_of_the_bullets")
+	field.bounds = Rect2(at2 - Vector2(1000, 1000), Vector2(2000, 2000))
+	d2.set("_field", field)
+	d2.set("_slot", field.add_dome(at2, outline.x, outline.y, outline.z, false))
+	for k in 5:
+		field.spawn(at2 + Vector2(-200, -10 + k * 4), 0.0, 400.0, Color.RED, false, 0.0, 0.0, 14.0, 7, 0)
+	for i in 20:
+		field.step(0.05, at2 + Vector2(0, 600), 8.0, 0.0, false)
+	d2.call("advance", 0.01, [])
+	check("each bullet it burns heats it HEAT_PER_BULLET, and sparks where it burnt",
+		int(d2.get("bullets_burnt")) == 5 and is_equal_approx(float(d2.get("heat")), 5 * FireDome.HEAT_PER_BULLET)
+		and (d2.get("_sparks") as Array).size() == 5, [d2.get("bullets_burnt"), d2.get("heat")])
+	var holder: Node = get_tree().get_first_node_in_group(&"projectiles")
+	var made_holder: bool = holder == null
+	if made_holder:
+		holder = Node2D.new()
+		arena.add_child(holder)
+		holder.add_to_group(&"projectiles")
+	var arrow := Node2D.new()
+	arrow.set_meta(HitSource.HIT_META, 1)
+	holder.add_child(arrow)
+	arrow.global_position = at2 + Vector2(10, -10)
+	var far_arrow := Node2D.new()
+	far_arrow.set_meta(HitSource.HIT_META, 1)
+	holder.add_child(far_arrow)
+	far_arrow.global_position = at2 + Vector2(300, 0)
+	var own_shot := Node2D.new()
+	holder.add_child(own_shot)
+	own_shot.global_position = at2 + Vector2(-10, -10)
+	d2.call("advance", FireDome.SHOTS_EVERY + 0.01, [])
+	check("  a monster's own shot inside it (an arrow, a fire orb) burns up too; one outside, and a player's, do not",
+		arrow.is_queued_for_deletion() and not far_arrow.is_queued_for_deletion() and not own_shot.is_queued_for_deletion()
+		and int(d2.get("bullets_burnt")) == 6)
+	for n in [arrow, far_arrow, own_shot]:
+		if is_instance_valid(n):
+			n.queue_free()
+	if made_holder:
+		holder.queue_free()
+	d2.call("burst", [])
+	check("  and bursting, it lets go of the field's bullets", int(field.get("_domes")) == 0 and int(d2.get("_slot")) == -1)
+
+	# ---- SOMEBODY ELSE'S ----------------------------------------------------
+	var at3 := base + Vector2(0, 6000)
+	var seen_dummy: CharacterBody2D = _kit_dummy(arena, at3 + Vector2(0, -10))
+	for i in 4:
+		await get_tree().physics_frame
+	var was_shown: Variant = Settings.get_value("others_attacks")
+	Settings.set_value("others_attacks", true)
+	var picture := Node2D.new()
+	arena.add_child(picture)
+	picture.global_position = at3
+	var pics: Array = RemoteAttacks.fire(picture, ["dome", 0, at3.x, at3.y, at3.x, at3.y, 0, RemoteAttacks.FLAG_INFERNO])
+	var pic: Node2D = pics[0] as Node2D if not pics.is_empty() else null
+	check("another player's dome is \"dome\" (the last kind): drawn where they planted it - the Inferno by its flag - hurting nothing",
+		RemoteAttacks.KINDS[-1] == "dome" and pic != null and bool(pic.get("cosmetic")) and bool(pic.get("inferno"))
+		and pic.global_position.is_equal_approx(at3) and is_equal_approx(float(pic.get("radius")), FireDome.RADIUS * FireDome.INFERNO_SIZE))
+	if pic != null:
+		pic.set_physics_process(false)
+		pic.call("advance", 0.0, [seen_dummy])
+		pic.call("advance", float(pic.get("lasts")) + 0.01, [seen_dummy])
+	check("  its edge and its burst touch the monsters this game runs and hurt none of them",
+		pic != null and (seen_dummy.get("taken") as Array).is_empty() and int(pic.get("touches")) >= 1)
+	Settings.set_value("others_attacks", was_shown)
+
+	# ---- WITH DYNAMITE IN HAND ----------------------------------------------
+	tank.set("equipped", {"weapon": "dynamite"})
+	tank.set("dome_inferno_chance", 0.0)
+	tank.set("dome_sticks_chance", 1.0)
+	tank.set("dome_cooldown_left", 0.0)
+	var stuck: Dictionary = tank.call("plant_dome")
+	var sticks: Array = stuck.get("sticks", []) as Array
+	var stuck_dome: Node2D = stuck.get("dome") as Node2D
+	var on_ring: bool = sticks.size() == Tank.DOME_STICKS
+	var spots: Array = Tank.dome_stick_spots(base + feet, outline)
+	for p in spots:
+		var from_middle: Vector2 = (p as Vector2) - (base + feet)
+		on_ring = on_ring and absf(pow(from_middle.x / outline.x, 2) + pow(from_middle.y / outline.z, 2) - 1.0) < 0.001
+	var timed: bool = true
+	for s in sticks:
+		timed = timed and is_equal_approx(float((s as Dynamite).delay), FireDome.SECONDS - Dynamite.FLIGHT_SECONDS - Dynamite.FUSE_SECONDS)
+	check("Dynamite in hand, the 10%: six sticks round its floor ring, lit to go off with its burst",
+		str(stuck.get("kind")) == "sticks" and on_ring and timed and stuck_dome != null and not bool(stuck_dome.get("inferno")),
+		[stuck.get("kind"), sticks.size(), timed])
+	for s in sticks:
+		(s as Node).queue_free()
+	if stuck_dome != null:
+		stuck_dome.queue_free()
+	tank.set("dome_inferno_chance", 1.0)
+	tank.set("dome_cooldown_left", 0.0)
+	var hell: Dictionary = tank.call("plant_dome")
+	var inferno: Node2D = hell.get("dome") as Node2D
+	check("  the 1%: THE INFERNO - twice as big, twice as long, at full heat from the start, no sticks",
+		str(hell.get("kind")) == "inferno" and inferno != null and bool(inferno.get("inferno"))
+		and is_equal_approx(float(inferno.get("radius")), FireDome.RADIUS * FireDome.INFERNO_SIZE)
+		and is_equal_approx(float(inferno.get("lasts")), FireDome.SECONDS * FireDome.INFERNO_SIZE)
+		and is_equal_approx(float(inferno.get("heat")), 1.0) and (hell.get("sticks") as Array).is_empty())
+	if inferno != null:
+		inferno.set_physics_process(false)
+		inferno.set("absorbed", 1000000)
+		var plain: int = roundi(float(inferno.get("damage")) * FireDome.BURST_TICKS * FireDome.BURST_MOST)
+		var capped: int = int(inferno.call("burst_damage"))
+		inferno.set("absorbed", 7)
+		check("  what the bullets it threw back would have hit for goes into its burst - at most as much again",
+			capped == plain + roundi(plain * FireDome.ABSORB_MOST) and int(inferno.call("burst_damage")) == plain + 7,
+			[capped, plain])
+		inferno.queue_free()
+
+	tank.queue_free()
+	arena.queue_free()
+	for n in get_tree().current_scene.get_children().slice(scene_had):
+		n.queue_free()
+	for mark in get_tree().get_nodes_in_group("blastmarks"):
+		mark.queue_free()
+	await get_tree().process_frame
+	print("  the tank's fire dome: done")

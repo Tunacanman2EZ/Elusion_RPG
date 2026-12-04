@@ -924,7 +924,7 @@ offset = Vector2(0, -21)
 
 [node name="ring" type="AnimatedSprite2D" parent="." unique_id=134013425]
 scale = Vector2(0.9, 0.9)
-position = Vector2(0, -33)
+position = Vector2(-0.95, -35.55)
 sprite_frames = SubResource("SpriteFrames_pnr57")
 animation = &"ring"
 autoplay = "ring"
@@ -937,8 +937,8 @@ zoom = Vector2(3, 3)
 
 [node name="firering" type="AnimatedSprite2D" parent="." unique_id=1899786570]
 texture_filter = 1
-position = Vector2(-94.5, -131.4)
-scale = Vector2(1.4625, 1.4375)
+position = Vector2(-93.3, -138.35)
+scale = Vector2(1.45, 1.45)
 sprite_frames = SubResource("SpriteFrames_1hx8c")
 animation = &"firering"
 frame_progress = 0.03747811
@@ -948,13 +948,12 @@ centered = false
 [node name="aura" type="Area2D" parent="." unique_id=1885856176]
 z_index = -1
 texture_filter = 1
-position = Vector2(-0.9, -17.1)
+position = Vector2(-0.5, -18)
 collision_layer = 4
 collision_mask = 8
 monitorable = false
 
 [node name="collisionshape2d" type="CollisionShape2D" parent="aura" unique_id=798835221]
-position = Vector2(0, 3.6)
 rotation = 1.5707964
 shape = SubResource("CapsuleShape2D_xt8cs")
 

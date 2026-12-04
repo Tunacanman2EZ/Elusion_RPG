@@ -16193,6 +16193,77 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The tank's fire dome, and his aura centred (0.182.0)
+
+The owner: "so the tank has pure fire resistance and mythic dynamite, dome is
+pretty cool idea", "stored heat changes the color of dome and increases fire
+damage by a lot", "anything that touches the dome heats it up and deals
+damage", and of its look, "maybe we should just do a fire laser that spins
+around the aura kind of like warrior that changes color as it heats up" and
+"we can use that to make a transparent dome appear above the laser".
+firedome.gd's header has the rules.
+
+- **Right-click** (the touch pad's "Dome", any weapon; tank.gd
+  `_dome_click()`, `plant_dome()`): a dome on his feet
+  (`aim_ring_feet()`) for `SECONDS` (3), `DOME_MANA` (40), `DOME_COOLDOWN`
+  (10 s, hastened). It stays where it was planted.
+- **Bullets that touch it burn up** - the zone's orbs (bulletfield.gd's
+  domes: `add_dome()`, `take_dome()`, `drop_dome()`, `in_dome()`; nothing
+  extra a step with none up, `if _domes > 0`) and any monster's own shot in
+  the projectiles (HitSource's tag) - so whoever stands in it is safe.
+  **Monsters that touch it burn**: a ring tick of fire every `EDGE_EVERY`
+  (0.5 s), one shape query. Each bullet (`HEAT_PER_BULLET`) and each touch
+  (`HEAT_PER_TOUCH`) heats it.
+- **Heat** (0 to 1) is its colour - the fire ring's own orange, red, white,
+  blue (`HEAT_COLOURS`) - its edge up to `EDGE_MOST` (3x), and its burst at
+  the end, `BURST_TICKS` (6) ring ticks up to `BURST_MOST` (5x), on all
+  within `BURST_REACH` of its edge.
+- **With Dynamite**: 10% (`dome_sticks_chance`, the GM panel's Roll 10%)
+  `DOME_STICKS` (6) sticks round its floor ring, timed to go off with the
+  burst (`dome_stick_delay()`); 1% (`dome_inferno_chance`, Roll 1%) **THE
+  INFERNO** - twice as big and as long, at full heat from the start, and
+  bullets bounce off it white and harmless (damage -1, which no hit counts),
+  what they would have hit for added to its burst up to `ABSORB_MOST` of it.
+- **The look, from his art**: the fire ring itself on the floor
+  (art/maincharacter/largeringonly.png, the aura's frames and size,
+  `HEAT_SHADER` recolouring it once hot - unshaded, and the node's colour
+  kept from vertex(): in fragment() COLOR already holds the texture, and
+  multiplying by it again turned the blue green); `LASERS` (3) fire lasers
+  running round it, added light, faster as it heats; a glass dome over them
+  in the heat's colour, rising as it is planted. The far side is drawn with
+  the floor (`FLOOR_Z`), the near side and the glass over everybody
+  (`FRONT_Z`). Its outline - half an ellipse `HEIGHT` (0.8) of its width
+  tall over the floor ring - is what bullets and monsters meet.
+- **On the wire**: "dome" (remoteattacks.gd, the last kind; flags
+  `FLAG_INFERNO`, `FLAG_STICKS`). A picture burns up the bullets this game
+  draws, so their dome keeps whoever stands in it safe on every screen, and
+  hurts nothing. presence.py takes "dome" (server first).
+- **The books** (gamedata.py's tank row, exported): `dome_cooldown`,
+  `dome_seconds`, `dome_edge_every`, `dome_edge_most`, `dome_burst_ticks`,
+  `dome_burst_most`, `dome_absorb_most`, `dome_inferno_size`, `dome_sticks`.
+  The bound takes every dome the worst: full heat, an Inferno with its
+  bullets when Dynamite is in hand, every stick on one monster.
+- **THE AURA, CENTRED** (the owner: "tanks aura is not symetrical"): the fire
+  ring was drawn 6 px below his feet and stretched more across than up
+  (1.4625 by 1.4375), the small ring 2.5 px low and 1 px aside. Both rings
+  and the aura's reach now have their middle on his feet - his soles, 18 px
+  over his origin, (-0.5, -18) - and the fire ring is scaled 1.45 both ways.
+  forgerun.gd's `AURA_OFFSET` says the same.
+
+`_test_the_tanks_fire_dome()` (testrunner_14; sabotage-caught: no domes in
+the field, bounced bullets harmful, a picture's edge hurting, the dome off his
+feet, the old aura) and the books' numbers in
+`_test_combat_bounds_match_the_game()`.
+
+Measured (the bullet field alone, 600 steps, bullets streaming at the tank):
+3,000 bullets, a step 1.33 ms with no dome, 1.49 with one, 1.46 with an
+Inferno, 2.19 with four 200 px apart (a party of tanks); 8,000 bullets, 3.5
+and 3.8 ms. The first version asked every bullet about every dome slot and
+doubled the step (2.7 ms at 3,000); the box round the domes is what fixed it.
+The dome's own tick 0.03 ms (p95 0.08). Frames could not be measured in the
+container: it draws in software, and the Testing Ground with the tank drew a
+frame in about half a second before any dome was planted.
+
 ### The mage's kit (0.181.0)
 
 The owner: "mage is the weakest character", then, of the plan, "i think we

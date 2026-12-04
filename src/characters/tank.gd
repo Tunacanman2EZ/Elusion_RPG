@@ -349,6 +349,7 @@ func _physics_process(delta: float) -> void:
 
 	_tick_aura(delta)
 	_dynamite_cooldown_left = maxf(0.0, _dynamite_cooldown_left - delta)
+	_dome_click(delta, right_click_held() or TouchControls.skill_fired)
 
 	# attack lockout — frozen in place while attack animation plays
 	if is_attacking:
@@ -678,6 +679,104 @@ func _light_ring_by_dynamite() -> void:
 	if _firering != null:
 		_firering.visible = true
 		_firering.play("firering")
+
+
+# =============================================================================
+# THE FIRE DOME (0.182.0)
+# =============================================================================
+# The owner: "so the tank has pure fire resistance and mythic dynamite, dome
+# is pretty cool idea", "stored heat changes the color of dome and increases
+# fire damage by a lot", "anything that touches the dome heats it up and deals
+# damage". Right-click (the touch pad's "Dome") plants one where the tank
+# stands, any weapon - firedome.gd is the dome itself. It is worth a ring
+# tick at its edge (dome_tick()), so it grows with the weapon as the ring
+# does.
+#
+# With Dynamite in hand every dome rolls, as the mythic's throws do:
+#   1 in 100   THE INFERNO: twice as big, twice as long, at full heat from
+#              the start, and bullets bounce off it (firedome.gd)
+#   1 in 10    DOME_STICKS sticks round its edge, lit to go off with its burst
+const FireDome := preload("res://src/projectiles/firedome.gd")
+const DOME_MANA := 40
+const DOME_COOLDOWN := 10.0
+const DOME_STICKS := 6
+var dome_cooldown_left: float = 0.0
+var dome_sticks_chance: float = 0.10
+var dome_inferno_chance: float = 0.01
+var _right_was_down: bool = false
+
+
+func touch_skill_name() -> String:
+	return "Dome"
+
+
+func dome_refusal() -> String:
+	"""Why a right-click now would plant nothing, in words - or "" when it
+	would."""
+	if is_dying:
+		return ""
+	if dome_cooldown_left > 0.0:
+		return "Dome ready in %ds" % ceili(dome_cooldown_left)
+	if mana < DOME_MANA:
+		return "Not enough mana"
+	return ""
+
+
+func _dome_click(delta: float, down: bool) -> Dictionary:
+	"""One frame of right-click: the frame it goes down, a dome if it is
+	ready, or why not. Holding it does nothing more."""
+	dome_cooldown_left = maxf(dome_cooldown_left - delta, 0.0)
+	var clicked: bool = down and not _right_was_down
+	_right_was_down = down
+	if not clicked or is_dying or not effects_let_attack():
+		return {}
+	var refusal: String = dome_refusal()
+	if refusal != "":
+		if is_inside_tree():
+			show_notice(refusal)
+		return {}
+	return plant_dome()
+
+
+func dome_tick() -> int:
+	"""What the dome's edge burns for, cold: a ring tick, rolled."""
+	return roundi((aura_damage + weapon_damage_roll()) * get_damage_multiplier())
+
+
+func plant_dome() -> Dictionary:
+	"""THE FIRE DOME where the tank stands, paid for. Returns {kind, dome,
+	sticks} for the tests: "dome", "sticks" or "inferno"."""
+	_set_active()
+	mana -= DOME_MANA
+	dome_cooldown_left = hasten(DOME_COOLDOWN)
+	var dynamite: bool = equipped_weapon_attack() == ItemData.WeaponAttack.DYNAMITE
+	var inferno: bool = dynamite and (rare_forced() or randf() < dome_inferno_chance)
+	var sticks: bool = dynamite and not inferno and (common_forced() or randf() < dome_sticks_chance)
+	# On his feet: the middle of his own rings.
+	var at: Vector2 = global_position + aim_ring_feet()
+	var dome: Node2D = FireDome.spawn(spawn_parent(false), at, dome_tick(), inferno, false, self)
+	Audio.play("dynamite_throw")
+	var flags: int = (RemoteAttacks.FLAG_INFERNO if inferno else 0) | (RemoteAttacks.FLAG_STICKS if sticks else 0)
+	Presence.tell_attack("dome", at, at, 0.0, flags)
+	var thrown: Array = []
+	if sticks:
+		for landing in dome_stick_spots(at, (dome.call("size") as Vector3)):
+			thrown.append(_throw_stick(landing, dome_stick_delay(float(dome.get("lasts")))))
+	return {"kind": "inferno" if inferno else ("sticks" if sticks else "dome"), "dome": dome, "sticks": thrown}
+
+
+static func dome_stick_spots(at: Vector2, outline: Vector3) -> Array:
+	"""Where the 10%'s sticks land: evenly round the dome's floor ring."""
+	var spots: Array = []
+	for k in DOME_STICKS:
+		var turn: float = TAU * float(k) / float(DOME_STICKS) - PI * 0.5
+		spots.append(at + Vector2(cos(turn) * outline.x, sin(turn) * outline.z))
+	return spots
+
+
+static func dome_stick_delay(lasts: float) -> float:
+	"""How long a stick waits after landing, so it goes off with the burst."""
+	return maxf(lasts - Dynamite.FLIGHT_SECONDS - Dynamite.FUSE_SECONDS, 0.0)
 
 
 func _throw_stick(landing: Vector2, delay: float) -> Dynamite:

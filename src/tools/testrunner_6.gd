@@ -4066,6 +4066,20 @@ func _test_combat_bounds_match_the_game() -> void:
 		and is_equal_approx(float(tank_row.get("dynamite_barrage_chance", -1.0)), float(tank_consts.get("DYNAMITE_BARRAGE_CHANCE", -2.0)))
 		and not tank_row.has("dynamite_bundle_every"),
 		tank_row)
+	# THE FIRE DOME (0.182.0): its cooldown, life, edge, burst, Inferno and
+	# sticks - each the game's own number, so the books allow for all of it.
+	var dome_consts: Dictionary = (load("res://src/projectiles/firedome.gd") as GDScript).get_script_constant_map()
+	var dome_pairs: Array = [["dome_cooldown", tank_consts.get("DOME_COOLDOWN")], ["dome_sticks", tank_consts.get("DOME_STICKS")],
+		["dome_seconds", dome_consts.get("SECONDS")], ["dome_edge_every", dome_consts.get("EDGE_EVERY")],
+		["dome_edge_most", dome_consts.get("EDGE_MOST")], ["dome_burst_ticks", dome_consts.get("BURST_TICKS")],
+		["dome_burst_most", dome_consts.get("BURST_MOST")], ["dome_absorb_most", dome_consts.get("ABSORB_MOST")],
+		["dome_inferno_size", dome_consts.get("INFERNO_SIZE")]]
+	var dome_wrong: Array = []
+	for pair in dome_pairs:
+		if not tank_row.has(pair[0]) or pair[1] == null or not is_equal_approx(float(tank_row[pair[0]]), float(pair[1])):
+			dome_wrong.append([pair[0], tank_row.get(pair[0]), pair[1]])
+	check("  and the tank's fire dome (0.182.0) - its cooldown, life, edge, burst, Inferno and sticks",
+		dome_wrong.is_empty(), dome_wrong)
 	check("every weapon that brings its own attack is named, by its attack",
 		not attacks.is_empty() and attacks == combat.get("weapon_attacks", {}), [attacks, combat.get("weapon_attacks")])
 

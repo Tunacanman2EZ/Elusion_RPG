@@ -35,7 +35,7 @@ extends RefCounted
 const Targets := preload("res://src/shared/targets.gd")
 
 # The kinds, as presence.py ATTACK_KINDS has them.
-const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain"]
+const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain", "dome"]
 # What `flags` carries.
 const FLAG_PULL := 1      # a meteor that pulls (meteor.gd, THE PULL)
 const FLAG_WIDE := 2      # a wide axe (spinningaxe.gd, THE ROLL)
@@ -60,6 +60,11 @@ const FLAG_SHOCK := 8
 const FLAG_LANCE := 1
 const FLAG_LASERS := 2
 const FLAG_RAIN := 1
+# THE TANK'S FIRE DOME (0.182.0, tank.gd): on a "dome", the Inferno and the
+# sticks round its edge (those arrive as "dyn" pictures of their own).
+const FLAG_INFERNO := 1
+const FLAG_STICKS := 2
+const DOME_PATH := "res://src/projectiles/firedome.gd"
 const MAGE_PATH := "res://src/characters/mage.gd"
 const LASERS_PATH := "res://src/projectiles/circlelasers.gd"
 const CHAIN_PATH := "res://src/projectiles/chainlightning.gd"
@@ -166,6 +171,8 @@ static func fire(body: Node2D, attack: Array) -> Array:
 			made = _ring(body, flags)
 		"chain":
 			made = _chain(body, origin, target, flags)
+		"dome":
+			made = _dome(body, target, flags)
 	return [made] if made != null else []
 
 
@@ -319,6 +326,14 @@ static func _lasers(body: Node2D, origin: Vector2, target: Vector2, critical: bo
 	Audio.play_at("spell_cast", origin)
 	CastSparkle.burst(body, facing_of(body), target, CastSparkle.FROST)
 	return lasers
+
+
+static func _dome(body: Node2D, target: Vector2, flags: int) -> Node:
+	"""THE FIRE DOME (0.182.0) where they planted it: it burns up the bullets
+	on this screen too - their dome keeps whoever stands in it safe here as
+	well - and hurts nothing."""
+	var Dome: GDScript = load(DOME_PATH) as GDScript
+	return Dome.call("spawn", _parent(body, false), target, 0, flags & FLAG_INFERNO != 0, true, body)
 
 
 static func _chain(body: Node2D, origin: Vector2, target: Vector2, flags: int) -> Node:
