@@ -112,6 +112,16 @@ const SPINNING_AXE_SCENE := preload("res://scene/projectiles/spinningaxe.tscn")
 var _axe: SpinningAxe = null
 # A Descent run's Twin Axes (0.115.0): the second, thrown beside the first.
 var _twin: SpinningAxe = null
+# THE AXE BARRIER (0.179.0, axebarrier.gd): right-click with the Double Axe in
+# hand puts five axes round the warrior; right-click again puts them away.
+# The barrier and the thrown axe take turns - raising it calls the axe home,
+# throwing puts it away - so the warrior's damage stays the Double Axe's.
+const AxeBarrier := preload("res://src/projectiles/axebarrier.gd")
+var _barrier: Node2D = null
+var _right_was_down: bool = false
+var _barrier_resend: float = 0.0
+# Its picture's flags for everyone else: up, and its roll.
+var _barrier_flags: int = 1
 const TWIN_TURN := 0.45
 # THE ROLL's two chances (spinningaxe.gd), as vars so a test can make a roll
 # certain either way, as Player.double_cast_chance is.
@@ -439,6 +449,7 @@ func _physics_process(delta: float) -> void:
 	# right-click, animation switching, universal regen, and universal sprint.
 	# warrior adds nothing to the input path any more.
 	super._physics_process(delta)
+	_barrier_click(delta)
 	# The ball points where the next swing - its wave, or the axe - would go.
 	_point_aim_ring(aim_direction_to(aim_point()))
 	if _reach_ring != null:
@@ -519,6 +530,10 @@ func attack_action() -> void:
 	# With the Double Axe out, attack is the call back - and it is answered
 	# before the swing lock, so the axe comes home even mid-throw-animation.
 	var axe_mode: bool = equipped_weapon_attack() == ItemData.WeaponAttack.SPINNING_AXE
+	# The barrier and the throw take turns (THE AXE BARRIER): a throw puts the
+	# barrier away first.
+	if axe_mode and barrier_is_up():
+		lower_barrier()
 	if axe_mode and axe_is_out():
 		_axe.recall()
 		if twin_is_out():
@@ -597,6 +612,12 @@ func touch_attack_repeats() -> bool:
 	"""THE TOUCH PAD'S ATTACK, HELD (touchcontrols.gd): swing after swing - but
 	not with the Double Axe out, where the next press calls it home."""
 	return equipped_weapon_attack() != ItemData.WeaponAttack.SPINNING_AXE
+
+
+func touch_skill_name() -> String:
+	"""THE AXE BARRIER on the touch pad's skill button, with the Double Axe in
+	hand (a mouse's right-click)."""
+	return "Axes" if equipped_weapon_attack() == ItemData.WeaponAttack.SPINNING_AXE else ""
 
 
 func aim_direction_to(point: Vector2) -> Vector2:
@@ -1012,9 +1033,87 @@ func put_axes_away() -> void:
 			(axe as Node).queue_free()
 	_axe = null
 	_twin = null
+	lower_barrier()
+
+
+# =============================================================================
+# THE AXE BARRIER (0.179.0, axebarrier.gd)
+# =============================================================================
+
+func barrier_is_up() -> bool:
+	return _barrier != null and is_instance_valid(_barrier) and not _barrier.is_queued_for_deletion()
+
+
+func _barrier_click(delta: float) -> void:
+	"""Right-click (or the touch pad's Axes) the frame it goes down: the
+	barrier up, or away. And while it is up, word of it to everyone else every
+	AxeBarrier.RESEND, so a picture never outlives it nor misses it."""
+	var down: bool = right_click_held() or TouchControls.skill_fired
+	var clicked: bool = down and not _right_was_down
+	_right_was_down = down
+	if barrier_is_up():
+		if is_dying:
+			lower_barrier()
+			return
+		_barrier_resend -= delta
+		if _barrier_resend <= 0.0:
+			_barrier_resend = AxeBarrier.RESEND
+			Presence.tell_attack("ring", global_position, global_position, 0.0, _barrier_flags)
+	if not clicked or is_dying:
+		return
+	if barrier_is_up():
+		lower_barrier()
+	elif equipped_weapon_attack() == ItemData.WeaponAttack.SPINNING_AXE:
+		raise_barrier()
+
+
+func raise_barrier() -> Node2D:
+	"""Five axes round the warrior: the thrown axe called home first. Null
+	when there is no mana for a second of it."""
+	if barrier_is_up():
+		return _barrier
+	if float(mana) < float(max_mana) * AxeBarrier.MANA_SHARE:
+		show_notice("Not enough mana")
+		return null
+	if axe_is_out():
+		_axe.recall()
+	if twin_is_out():
+		_twin.recall()
+	_set_active()
+	_barrier = AxeBarrier.new()
+	_barrier.set("caster", self)
+	# THE ROLL, as every throw's: one raise in ten wide, one in a hundred
+	# bloody, rolled apart - before add_child(), which builds the ring.
+	var rolled_wide: bool = common_forced() or SpinningAxe.rolls(randf(), axe_wide_chance)
+	var rolled_bloody: bool = rare_forced() or SpinningAxe.rolls(randf(), axe_blood_chance)
+	_barrier.set("wide", rolled_wide)
+	_barrier.set("bloody", rolled_bloody)
+	_barrier_flags = 1 | RemoteAttacks.flags_for_axe(rolled_wide, rolled_bloody)
+	add_child(_barrier)
+	# Drawn with the warrior: first, so the far axes are behind its picture
+	# (axebarrier.gd puts the near ones in front).
+	move_child(_barrier, 0)
+	_barrier_resend = AxeBarrier.RESEND
+	Audio.play("axe_throw")
+	Presence.tell_attack("ring", global_position, global_position, 0.0, _barrier_flags)
+	return _barrier
+
+
+func lower_barrier() -> void:
+	"""The five axes away (no mana left, a throw, the axe off, a death)."""
+	if not barrier_is_up():
+		_barrier = null
+		return
+	_barrier.queue_free()
+	_barrier = null
+	Audio.play("axe_catch")
+	Presence.tell_attack("ring", global_position, global_position, 0.0, 0)
 
 
 func _on_gear_changed() -> void:
+	# The axe taken off with the barrier up: the barrier goes with it.
+	if barrier_is_up() and equipped_weapon_attack() != ItemData.WeaponAttack.SPINNING_AXE:
+		lower_barrier()
 	# The axe taken off while it is out: it is back in the bag, so the one in
 	# the world goes. There is nothing to wait for it to fly back to.
 	if twin_is_out() and equipped_weapon_attack() != ItemData.WeaponAttack.SPINNING_AXE:

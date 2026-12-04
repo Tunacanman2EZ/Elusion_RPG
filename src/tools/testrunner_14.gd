@@ -928,3 +928,334 @@ func _test_the_loading_screen() -> void:
 		arrive_wait.find("if GameState.loading_screen:\n\t\treturn") >= 0
 		and arrive_wait.find("if GameState.loading_screen:") < arrive_wait.find("wait_left -= delta"))
 	print("  the loading screen: done")
+
+
+# THE MAGNET AND THE TIDE (0.179.0) - the owner: "slimes to converge no matter
+# what size it only grows when it hits the number slimes should have a slight
+# magnet pull that pulls other slimes into it the biggest slimes have the
+# biggest pull", and "water is not pushing enemies".
+const _FAKE_WATER := "extends Node\nvar side: int = 0\nvar rect := Rect2()\nvar coming: bool = true\n\n\nfunc flood() -> Rect2:\n\treturn rect\n\n\nfunc coming_in() -> bool:\n\treturn coming\n"
+
+func _test_the_magnet_and_the_tide() -> void:
+	section("THE MAGNET AND THE TIDE (0.179.0): merged slimes pull in smaller ones and take in what touches them; the tide carries slimes to its front")
+	const SwarmScript := preload("res://src/world/endless/swarm.gd")
+	var world := Node2D.new()
+	add_child(world)
+	var swarm: Node2D = SwarmScript.new()
+	swarm.set("arena", Rect2(0, 0, 1600, 1400))
+	world.add_child(swarm)
+	await get_tree().process_frame
+	swarm.set_process(false)
+	swarm.set_physics_process(false)
+	swarm.set("max_hp", 10.0)
+	swarm.set("speed", 40.0)
+	swarm.set("merging", true)
+	# ---- the pull: the same slime, the same stopped clock (_SWARM_CLOCK), once
+	# beside a 6x and once beside a plain slime - the difference is the pull ----
+	var pulled_dy: float = await _pull_run(81)
+	var plain_dy: float = await _pull_run(1)
+	check("a 6x (81 inside) pulls a slime 70 px off toward it as both chase the player; beside a plain slime it is not pulled",
+		pulled_dy - plain_dy > 6.0, [pulled_dy, plain_dy])
+	var pull_small: float = minf(SwarmScript.PULL_MOST, SwarmScript.PULL_BASE + SwarmScript.PULL_GROW * 1.0)
+	var pull_big: float = minf(SwarmScript.PULL_MOST, SwarmScript.PULL_BASE + SwarmScript.PULL_GROW * 20.0)
+	check("  the biggest pull hardest and furthest: a 1x a slight nudge close by, a 20x nearly a step from far off",
+		pull_small < 0.2 and pull_big > 0.9 and SwarmScript.PULL_REACH_BASE + SwarmScript.PULL_REACH * 20.0 > 200.0
+		and SwarmScript.PULL_REACH_BASE + SwarmScript.PULL_REACH < 30.0, [pull_small, pull_big])
+	# ---- any size takes in what touches it ----
+	swarm.call("clear")
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_make_big(swarm, 0, 2, 10.0)
+	_put_slimes(swarm, [0], Vector2(399, 400))
+	_put_slimes(swarm, [1], Vector2(406, 400))
+	swarm.set("_clock", float(swarm.get("_clock")) + SwarmScript.MERGE_FIRST + 1.0)
+	swarm.call("_step", Vector2(1500, 1300), true)
+	check("any merged slime takes in a rested one touching it, in the next cell (2 inside - it was 27 and up)",
+		int((swarm.get("held") as PackedInt32Array)[0]) == 3 and int(swarm.get("alive")) == 1,
+		[(swarm.get("held") as PackedInt32Array)[0], swarm.get("alive")])
+	check("  and it is still drawn 1x until it holds 3: it grows only at the numbers",
+		is_equal_approx(float(SwarmScript.size_for(2)), 1.0) and is_equal_approx(float(SwarmScript.size_for(3)), 2.0))
+	# ---- the tide ----
+	var water_script := GDScript.new()
+	water_script.source_code = _FAKE_WATER
+	water_script.reload()
+	var water: Node = water_script.new()
+	water.add_to_group(&"water_arena")
+	water.set("rect", Rect2(0, 0, 300, 1400))
+	world.add_child(water)
+	swarm.call("clear")
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_put_slimes(swarm, [0], Vector2(100, 500))
+	_put_slimes(swarm, [1], Vector2(800, 500))
+	swarm.call("_step", Vector2(1500, 500), true)
+	var carried: float = (swarm.get("px") as PackedFloat32Array)[0]
+	var wet: bool = float((swarm.get("rest") as PackedFloat32Array)[0]) <= float(swarm.get("_clock"))
+	var dry: bool = float((swarm.get("rest") as PackedFloat32Array)[1]) > float(swarm.get("_clock"))
+	check("the tide coming in carries a slime it reaches to its front, packed just past it - not left in the wall of water",
+		carried > 300.0 and carried <= 300.0 + 1.0 + SwarmScript.TIDE_PACK + 1.0, carried)
+	check("  and a wet slime may merge at once; a dry one still rests", wet and dry,
+		[wet, dry, (swarm.get("rest") as PackedFloat32Array)[0], (swarm.get("rest") as PackedFloat32Array)[1], swarm.get("_clock")])
+	water.set("coming", false)
+	_put_slimes(swarm, [0], Vector2(200, 500))
+	_put_slimes(swarm, [1], Vector2(800, 500))
+	var vx: PackedFloat32Array = swarm.get("vx")
+	var vy: PackedFloat32Array = swarm.get("vy")
+	vx.fill(0.0)
+	vy.fill(0.0)
+	swarm.set("vx", vx)
+	swarm.set("vy", vy)
+	swarm.call("_step", Vector2(1500, 500), true)
+	var waded: float = (swarm.get("px") as PackedFloat32Array)[0] - 200.0
+	var walked: float = (swarm.get("px") as PackedFloat32Array)[1] - 800.0
+	check("  standing water: a slime in it wades (about WADE of a step), not carried out",
+		waded > 0.0 and walked > 0.0 and waded < walked * 0.8 and (swarm.get("px") as PackedFloat32Array)[0] < 300.0,
+		[waded, walked])
+	var slots: PackedInt32Array = swarm.call("take_slots", 1)
+	swarm.call("_place", slots[0], Vector2(50, 900), 0.5, 1, 10.0, 0)
+	var born_x: float = (swarm.get("px") as PackedFloat32Array)[slots[0]]
+	check("  a slime born in the water floats up to its front",
+		born_x > 300.0 and born_x <= 300.0 + 1.0 + SwarmScript.TIDE_PACK + 1.0, born_x)
+	world.queue_free()
+	await get_tree().process_frame
+	print("  the magnet and the tide: done")
+
+
+# WAITERS WALK IN (0.179.0) - the owner, spawning hundreds into the Testing
+# Ground: "if i spawn in more enemies through testing they just stand there".
+# 64 fight a player at once (SEATS, 0.76.0); the rest waited wherever they
+# appeared. Now each walks to a place of its own behind the fighters.
+func _test_waiters_walk_in() -> void:
+	section("WAITERS WALK IN (0.179.0): a monster waiting its turn walks to its own place behind the fighters, on its own side, and stands")
+	BaseEnemy._seats.clear()
+	var world := Node2D.new()
+	add_child(world)
+	var target := Node2D.new()
+	target.add_to_group("player")
+	target.position = Vector2(-20000, -20000)
+	world.add_child(target)
+	var crowd: Array = []
+	for i in 66:
+		var monster: BaseEnemy = (load("res://scene/enemy/icefiresprite.tscn") as PackedScene).instantiate()
+		monster.position = target.position + Vector2(600, 0).rotated(float(i) * 0.3)
+		world.add_child(monster)
+		crowd.append(monster)
+	await get_tree().process_frame
+	for monster in crowd:
+		monster.set_physics_process(false)
+		monster.player = target
+		monster.engaged = true
+	for i in 64:
+		crowd[i].take_seat(100.0 + i)
+	var walker: BaseEnemy = crowd[64]
+	walker.global_position = target.global_position + Vector2(0, 420)
+	var place: float = walker.wait_place()
+	var inner: float = Formation.ring_radius(Formation.RING_COUNT)
+	check("its place is behind the fighters' outer ring, within the band",
+		place >= inner + BaseEnemy.WAIT_RING_IN and place <= inner + BaseEnemy.WAIT_RING_IN + BaseEnemy.WAIT_RING_DEEP,
+		[place, inner])
+	var start: float = walker.global_position.distance_to(target.global_position)
+	var closest: float = INF
+	for beat in 600:
+		walker._wait_turn()
+		for tick in BaseEnemy.WAIT_STRIDE - 1:
+			walker._wait_drift()
+		closest = minf(closest, walker.global_position.distance_to(target.global_position))
+	var end: float = walker.global_position.distance_to(target.global_position)
+	var side: Vector2 = (walker.global_position - target.global_position).normalized()
+	check("a waiter 420 px off walks in to its place and stands there - never past it",
+		start > place and absf(end - place) <= BaseEnemy.WAIT_ARRIVED + 1.0 and closest >= place - 1.0
+		and walker.waiting_turn and walker.velocity == Vector2.ZERO, [start, end, place, closest])
+	check("  on its own side of its target (it came from below, it stands below)", side.y > 0.99, side)
+	var near: BaseEnemy = crowd[65]
+	near.global_position = target.global_position + Vector2(-30, 0)
+	for beat in 20:
+		near._wait_turn()
+		near._wait_drift()
+	check("  one already nearer than its place stands where it is - only ever in, never out",
+		near.global_position.is_equal_approx(target.global_position + Vector2(-30, 0)) and near.waiting_turn)
+	check("  it does not slide while it waits: hundreds standing in a crowd were twice the physics",
+		not _func_body(_code_src("res://src/enemies/baseenemy.gd"), "func _wait_turn(").contains("_slide()"))
+	var base_tick: String = _func_body(_code_src("res://src/enemies/baseenemy.gd"), "func _physics_process(")
+	var mage_tick: String = _func_body(_code_src("res://src/enemies/bushmage.gd"), "func _physics_process(")
+	check("  between its think beats it keeps walking, in every brain (the bush mage's too)",
+		base_tick.contains("if waits_this_tick():\n\t\t_wait_drift()\n\t\treturn")
+		and mage_tick.contains("if waits_this_tick():\n\t\t_wait_drift()\n\t\treturn"))
+	BaseEnemy._seats.clear()
+	world.queue_free()
+	await get_tree().process_frame
+	print("  waiters walk in: done")
+
+
+func _pull_run(magnet_holds: int) -> float:
+	"""(_test_the_magnet_and_the_tide().) A slime 70 px north of slot 0 holding
+	`magnet_holds`, both chasing a player due east, 30 steps on a stopped
+	clock: how far south the slime went."""
+	var clock_script := GDScript.new()
+	clock_script.source_code = _SWARM_CLOCK
+	clock_script.reload()
+	var holder := Node2D.new()
+	add_child(holder)
+	var swarm: Node2D = clock_script.new()
+	swarm.set("arena", Rect2(0, 0, 1600, 1400))
+	holder.add_child(swarm)
+	await get_tree().process_frame
+	swarm.set_process(false)
+	swarm.set_physics_process(false)
+	swarm.set("max_hp", 10.0)
+	swarm.set("speed", 40.0)
+	swarm.set("merging", true)
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_make_big(swarm, 0, magnet_holds, 10.0)
+	_put_slimes(swarm, [0], Vector2(700, 700))
+	_put_slimes(swarm, [1], Vector2(700, 630))
+	var phases: PackedFloat32Array = swarm.get("phase")
+	phases[0] = 0.25
+	phases[1] = 0.5
+	swarm.set("phase", phases)
+	var rests: PackedFloat32Array = swarm.get("rest")
+	rests[0] = 9999.0
+	rests[1] = 9999.0
+	swarm.set("rest", rests)
+	for k in 30:
+		swarm.call("_step", Vector2(1590, 630), true)
+	var dy: float = (swarm.get("py") as PackedFloat32Array)[1] - 630.0
+	holder.queue_free()
+	return dy
+
+
+# THE AXE BARRIER (0.179.0) - the owner: "lets add warriors right click attack
+# i want 5 mythic axes to spawn around character and spin in a circle around
+# the character like a barrior", "right click only works when the axe is
+# equipped", "add some lightning effects ... make sure to measure ms and
+# optimize".
+const _FAKE_WARRIOR := "extends Node2D\nvar mana: int = 1000\nvar max_mana: int = 1000\nvar lowered: int = 0\n\n\nfunc _calculate_melee_damage() -> int:\n\treturn 100\n\n\nfunc lower_barrier() -> void:\n\tlowered += 1\n"
+const _FAKE_MONSTER := "extends Node2D\nvar taken: Array = []\n\n\nfunc take_damage(amount, _element = 0) -> void:\n\ttaken.append(amount)\n"
+
+func _test_the_axe_barrier() -> void:
+	section("THE AXE BARRIER (0.179.0): right-click with the Double Axe - five axes and lightning round the warrior, cutting what they sweep past")
+	const Barrier := preload("res://src/projectiles/axebarrier.gd")
+	var warrior_script := GDScript.new()
+	warrior_script.source_code = _FAKE_WARRIOR
+	warrior_script.reload()
+	var monster_script := GDScript.new()
+	monster_script.source_code = _FAKE_MONSTER
+	monster_script.reload()
+	var world := Node2D.new()
+	add_child(world)
+	var hero: Node2D = warrior_script.new()
+	hero.position = Vector2(30000, 30000)
+	world.add_child(hero)
+	var ring: Node2D = Barrier.new()
+	ring.set("caster", hero)
+	ring.set("wounds", false)
+	hero.add_child(ring)
+	await get_tree().process_frame
+	ring.set_process(false)
+	ring.set_physics_process(false)
+	var points: PackedVector2Array = ring.call("axe_points")
+	var even: bool = points.size() == 5
+	for k in points.size():
+		even = even and is_equal_approx(points[k].length(), Barrier.RADIUS) \
+			and is_equal_approx(absf(angle_difference(points[k].angle(), points[(k + 1) % 5].angle())), TAU / 5.0)
+	check("five axes, evenly round the warrior at RADIUS, each with the thrown axe's picture spinning",
+		even and Barrier.axe_frames() != null and bool(ring.call("has_reach")), points)
+	# ---- the cuts ----
+	var near: Node2D = monster_script.new()
+	near.position = Vector2(Barrier.RADIUS, 0).rotated(0.7) + Barrier.MIDDLE
+	hero.add_child(near)
+	var far: Node2D = monster_script.new()
+	far.position = Vector2(Barrier.RADIUS + Barrier.AXE_REACH + 20.0, 0) + Barrier.MIDDLE
+	hero.add_child(far)
+	var steps: int = int(round(Barrier.TURN_SECONDS / Barrier.CHECK_SECONDS))
+	for k in steps:
+		ring.set("turn", fposmod(float(ring.get("turn")) + TAU / float(steps), TAU))
+		ring.call("advance", Barrier.CHECK_SECONDS, [near, far])
+	var taken: Array = near.get("taken")
+	check("a monster in the ring is cut once by each axe as it sweeps past: 5 a turn, a quarter of a swing each",
+		taken.size() == 5 and taken.all(func(a): return int(a) == 25), taken)
+	check("  one past the ring is not cut", (far.get("taken") as Array).is_empty())
+	var per_second: float = float(Barrier.AXES) * Barrier.CUT_SHARE / Barrier.TURN_SECONDS
+	check("  1.25 swings a second on one monster - under the thrown axe spinning at its slowest (2 swings a second at a 1 s swing): the server's books need nothing new",
+		per_second <= 2.0, per_second)
+	# ---- the roll: 10% wide, 1% bloody, as every throw ----
+	var wide_ring: Node2D = Barrier.new()
+	wide_ring.set("caster", hero)
+	wide_ring.set("wounds", false)
+	wide_ring.set("wide", true)
+	wide_ring.set("bloody", true)
+	hero.add_child(wide_ring)
+	await get_tree().process_frame
+	wide_ring.set_process(false)
+	wide_ring.set_physics_process(false)
+	var out_there: Node2D = monster_script.new()
+	out_there.position = Vector2(Barrier.RADIUS * 1.4, 0).rotated(0.3) + Barrier.MIDDLE
+	hero.add_child(out_there)
+	for k in steps:
+		wide_ring.set("turn", fposmod(float(wide_ring.get("turn")) + TAU / float(steps), TAU))
+		wide_ring.call("advance", Barrier.CHECK_SECONDS, [out_there])
+	check("the roll applies (the owner: \"1% and 10% still apply\"): a wide one reaches WIDE_REACH times as far and cuts what is out there, no harder",
+		is_equal_approx(float(wide_ring.call("radius")), Barrier.RADIUS * SpinningAxe.WIDE_REACH)
+		and (out_there.get("taken") as Array).size() == 5 and (out_there.get("taken") as Array).all(func(a): return int(a) == 25),
+		out_there.get("taken"))
+	check("  a bloody one flings blood off the ring and spatters round it, its lightning red",
+		wide_ring.get_node_or_null("blood") is CPUParticles2D and wide_ring.get_node_or_null("spatter") is CPUParticles2D
+		and ring.get_node_or_null("blood") == null)
+	wide_ring.queue_free()
+	# ---- the mana ----
+	var mana_was: int = int(hero.get("mana"))
+	for k in 20:
+		ring.call("advance", 0.05, [])
+	check("it costs MANA_SHARE of the mana a second", int(hero.get("mana")) == mana_was - 50, [mana_was, hero.get("mana")])
+	hero.set("mana", 10)
+	for k in 10:
+		ring.call("advance", 0.05, [])
+	check("  at none it asks the warrior to put it away", int(hero.get("lowered")) >= 1 and int(hero.get("mana")) == 0, [hero.get("lowered"), hero.get("mana")])
+	world.queue_free()
+	await get_tree().process_frame
+	# ---- everyone else's picture ----
+	var body := Node2D.new()
+	add_child(body)
+	var shown: Array = RemoteAttacks.fire(body, ["ring", 0, 0.0, 0.0, 0.0, 0.0, 0, 1])
+	await get_tree().process_frame
+	var picture: Node = body.get_node_or_null(Barrier.NODE_NAME)
+	var again: Array = RemoteAttacks.fire(body, ["ring", 0, 0.0, 0.0, 0.0, 0.0, 0, 1])
+	check("another player sees it: \"ring\" up puts the axes round their picture - cutting nothing, no reach of its own - and again only keeps it up",
+		shown.size() == 1 and picture != null and bool(picture.get("cosmetic")) and not bool(picture.call("has_reach"))
+		and again.is_empty() and body.get_child_count() == 1)
+	picture.set("hold_left", 0.01)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("  and it goes on its own when the word stops (HOLD_SECONDS)", not is_instance_valid(picture))
+	RemoteAttacks.fire(body, ["ring", 0, 0.0, 0.0, 0.0, 0.0, 0, 1])
+	RemoteAttacks.fire(body, ["ring", 0, 0.0, 0.0, 0.0, 0.0, 0, 0])
+	await get_tree().process_frame
+	check("  or at once on \"ring\" away", body.get_node_or_null(Barrier.NODE_NAME) == null)
+	RemoteAttacks.fire(body, ["ring", 0, 0.0, 0.0, 0.0, 0.0, 0, 1 | RemoteAttacks.FLAG_WIDE | RemoteAttacks.FLAG_BLOODY])
+	await get_tree().process_frame
+	var rolled: Node = body.get_node_or_null(Barrier.NODE_NAME)
+	check("  and they see its roll: wide and bloody ride the word",
+		rolled != null and bool(rolled.get("wide")) and bool(rolled.get("bloody")))
+	body.queue_free()
+	check("\"ring\" is the last of the kinds, so every number on the wire before it holds",
+		RemoteAttacks.KINDS[RemoteAttacks.KINDS.size() - 1] == "ring" and RemoteAttacks.KINDS.find("laser") == 8)
+	# ---- the warrior ----
+	var code: String = _code_src("res://src/characters/warrior.gd")
+	var tick: String = _func_body(code, "func _physics_process(")
+	var attack: String = _func_body(code, "func attack_action(")
+	var click: String = _func_body(code, "func _barrier_click(")
+	var raise: String = _func_body(code, "func raise_barrier(")
+	var gear: String = _func_body(code, "func _on_gear_changed(")
+	check("the warrior: right-click (or the touch pad's Axes) the frame it goes down, only with the Double Axe in hand",
+		tick.contains("_barrier_click(delta)") and click.contains("right_click_held() or TouchControls.skill_fired")
+		and click.contains("down and not _right_was_down") and click.contains("elif equipped_weapon_attack() == ItemData.WeaponAttack.SPINNING_AXE:\n\t\traise_barrier()")
+		and _func_body(code, "func touch_skill_name(").contains("\"Axes\""))
+	check("  it rolls as a throw does, each raise: the same chances and the GM panel's Roll switches",
+		raise.contains("common_forced() or SpinningAxe.rolls(randf(), axe_wide_chance)")
+		and raise.contains("rare_forced() or SpinningAxe.rolls(randf(), axe_blood_chance)")
+		and raise.find("set(\"wide\"") < raise.find("add_child(_barrier)"))
+	check("  the barrier and the throw take turns: raising calls the axe home, a throw puts the barrier away",
+		raise.contains("_axe.recall()") and attack.find("lower_barrier()") >= 0
+		and attack.find("lower_barrier()") < attack.find("throw_axe("))
+	check("  and it goes with the axe taken off, with a death, and tells everyone else up and away",
+		gear.contains("lower_barrier()") and click.contains("if is_dying:\n\t\t\tlower_barrier()")
+		and raise.contains("Presence.tell_attack(\"ring\"") and _func_body(code, "func lower_barrier(").contains("Presence.tell_attack(\"ring\""))
+	print("  the axe barrier: done")

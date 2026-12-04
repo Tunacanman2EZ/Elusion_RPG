@@ -577,6 +577,7 @@ func _physics_process(_delta: float) -> void:
 	if _dozes():
 		return
 	if waits_this_tick():
+		_wait_drift()
 		return
 
 	# HELD BEHIND A GATE: no chase, no attack, no drift. Before the player
@@ -1442,7 +1443,27 @@ var _claimed_slot: int = -1
 # is more than any fight the game was built for, so play is as it was, and a
 # stress crowd past it fights 64 at a time with the rest waiting behind them.
 # A boss never waits (the "unpushable" group).
+#
+# WAITERS WALK IN (0.179.0). The owner, spawning hundreds into the Testing
+# Ground: "if i spawn in more enemies through testing they just stand there"
+# - 446 there, 68 fighting, 370 waiting their turn wherever each appeared. A
+# waiter now walks to a place of its own behind the fighters: on its own side
+# of its target (the way it stands from them), WAIT_RING_IN past the outer
+# ring plus up to WAIT_RING_DEEP by its id (_wait_share()), so the crowd
+# stands round the fight instead of in a pile. It walks at WAIT_WALK of its
+# speed, a plain step every tick (_wait_drift() between its think beats) - no
+# steering, no sliding, kept on the floor by the navigation map on its beat -
+# and stands there facing its target. Only ever in, never out: one already
+# nearer than its place stands where it is. When a seat comes free the nearest
+# take it, as before (SEAT_SWAP_MARGIN). And it does not slide while it
+# waits (the resting slide every STILL_SLIDE_SECONDS): hundreds standing close
+# in a crowd made the physics twice as long (zz/waitbench.gd, 8.7 -> 16.7 ms a
+# tick with it, 8.3 without).
 const FIGHT_SEATS := 64
+const WAIT_RING_IN := 20.0
+const WAIT_RING_DEEP := 140.0
+const WAIT_WALK := 0.8
+const WAIT_ARRIVED := 6.0
 # Asked again every SEAT_RETRY_TICKS physics ticks (a quarter second at 80),
 # each waiter on its own jittered beat.
 const SEAT_RETRY_TICKS := 20
@@ -1461,6 +1482,8 @@ var _seat_target: int = 0
 var _seat_due_tick: int = 0
 var _seat_now: bool = false
 var waiting_turn: bool = false
+# A waiter's step a tick toward its place (WAITERS WALK IN); zero standing.
+var _wait_step := Vector2.ZERO
 
 
 func waits_this_tick() -> bool:
@@ -1542,17 +1565,48 @@ func leave_seat() -> void:
 
 
 func _wait_turn() -> void:
-	"""No seat: stand where it is, facing its target, until one comes free.
-	Off its place on the ring too, so a seated one can have it. Costs almost
-	nothing - a body at rest slides every STILL_SLIDE_SECONDS."""
+	"""No seat: walk to its place behind the fighters (WAITERS WALK IN), then
+	stand there facing its target until one comes free. Off its place on the
+	ring too, so a seated one can have it. Costs almost nothing - a plain step
+	a tick, and a body at rest slides every STILL_SLIDE_SECONDS."""
 	waiting_turn = true
 	if _claimed_slot != -1:
 		_release_slot()
 	velocity = Vector2.ZERO
-	_slide()
-	if is_instance_valid(player):
-		_walk_facing = Facing.from_vec_stable(player.global_position - global_position, _walk_facing)
-	play_idle_animation(_walk_facing)
+	_wait_step = Vector2.ZERO
+	if not is_instance_valid(player):
+		play_idle_animation(_walk_facing)
+		return
+	var to_me: Vector2 = global_position - player.global_position
+	var d: float = to_me.length()
+	_walk_facing = Facing.from_vec_stable(-to_me, _walk_facing)
+	var place: float = wait_place()
+	if d > place + WAIT_ARRIVED:
+		# A tick's step, never past its place before the next beat.
+		var step: float = minf(get_move_speed() * stir_speed() * WAIT_WALK * get_physics_process_delta_time(),
+			(d - place) / float(WAIT_STRIDE))
+		_wait_step = -to_me / d * step
+		global_position = clamp_to_navigation(global_position + _wait_step)
+		play_walk_animation(_walk_facing)
+	else:
+		play_idle_animation(_walk_facing)
+
+
+func wait_place() -> float:
+	"""How far from its target a waiter stands (WAITERS WALK IN)."""
+	return Formation.ring_radius(Formation.RING_COUNT) + WAIT_RING_IN + WAIT_RING_DEEP * _wait_share()
+
+
+func _wait_share() -> float:
+	"""0 to 1, this monster's own and the same every tick: where in the band
+	behind the fighters it stands."""
+	return float(get_instance_id() % 997) / 996.0
+
+
+func _wait_drift() -> void:
+	"""Between a waiter's think beats: its step toward its place."""
+	if _wait_step != Vector2.ZERO:
+		global_position += _wait_step
 
 
 func _exit_tree() -> void:

@@ -35,7 +35,7 @@ extends RefCounted
 const Targets := preload("res://src/shared/targets.gd")
 
 # The kinds, as presence.py ATTACK_KINDS has them.
-const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser"]
+const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring"]
 # What `flags` carries.
 const FLAG_PULL := 1      # a meteor that pulls (meteor.gd, THE PULL)
 const FLAG_WIDE := 2      # a wide axe (spinningaxe.gd, THE ROLL)
@@ -64,6 +64,8 @@ const HEALER_PATH := "res://src/characters/healer.gd"
 const LASER_PATH := "res://src/characters/healerlaser.gd"
 # And the warrior's, for its crypt orbs (THE SWORD FAN, THE FINISHER).
 const WARRIOR_PATH := "res://src/characters/warrior.gd"
+# The warrior's axe barrier (0.179.0): "ring" with flag 1 up, 0 away.
+const BARRIER_PATH := "res://src/projectiles/axebarrier.gd"
 static var _scenes: Dictionary = {}
 static var _class_settings: Dictionary = {}
 
@@ -128,7 +130,31 @@ static func fire(body: Node2D, attack: Array) -> Array:
 			made = _heal(body, target)
 		"laser":
 			made = _laser(body, origin, target)
+		"ring":
+			made = _ring(body, flags)
 	return [made] if made != null else []
+
+
+static func _ring(body: Node2D, flags: int) -> Node:
+	"""A warrior's axe barrier (axebarrier.gd) round its picture: up, or kept up
+	(flag 1, with FLAG_WIDE and FLAG_BLOODY for its roll), or away (0). A picture only: it cuts nothing and goes on its own
+	HOLD_SECONDS after the last word, so a lost "away" never leaves it up."""
+	var Barrier: GDScript = load(BARRIER_PATH) as GDScript
+	var had: Node = body.get_node_or_null(str(Barrier.get("NODE_NAME")))
+	if flags & 1 == 0:
+		if had != null:
+			had.queue_free()
+		return null
+	if had != null and not had.is_queued_for_deletion():
+		had.call("keep_up")
+		return null
+	var ring: Node2D = Barrier.new()
+	ring.set("cosmetic", true)
+	ring.set("wide", flags & FLAG_WIDE != 0)
+	ring.set("bloody", flags & FLAG_BLOODY != 0)
+	body.add_child(ring)
+	body.move_child(ring, 0)
+	return ring
 
 
 # =============================================================================

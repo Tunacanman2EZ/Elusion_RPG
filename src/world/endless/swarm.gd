@@ -253,13 +253,16 @@ const MARK_WRAP := 1 << 30
 # slimes_5000_boss_mockup.mp4). With `merging` on, two rested slimes in one
 # CELL become one: the bigger keeps its place, `held` is how many slimes
 # are inside, and its health is all of theirs. Its size comes from that
-# (MERGE_TIERS, MERGE_SIZES - whole sizes, so the pixels stay sharp), and a
-# slime of three sizes up or more (`_bigs`) also takes in rested slimes
-# round it. A merged slime is ONE on the map (`alive` counts bodies), so the
+# (MERGE_TIERS, MERGE_SIZES - whole sizes, so the pixels stay sharp), and
+# every merged slime (`_bigs`, since 0.179.0 - it was three sizes up) takes
+# in the rested slimes touching it and pulls the others in (THE MAGNET,
+# below). A merged slime is ONE on the map (`alive` counts bodies), so the
 # crowd fills again behind it: what costs a frame is bodies, and merging
 # keeps them down while the slimes inside climb past RUN_MOST.
 #   - A newborn rests MERGE_FIRST before it can merge, and every merge rests
-#     MERGE_REST, so a crowd builds up over seconds, not at once.
+#     MERGE_REST, so a crowd builds up over seconds, not at once. A merged
+#     slime takes in what touches it whether it rests or not; only what it
+#     takes must have rested (or be wet - THE TIDE).
 #   - Nothing holds more than MERGE_MOST: the boss.
 #   - A hit on one is worth its size (hurt()): a blow that kills a small
 #     slime knocks a 12x's worth of twelve off it (the owner chose "hit x
@@ -289,8 +292,6 @@ const BIG_TOUCH := 0.5
 const BIG_REACH := 5.0
 # Small dying slimes thrown up beside a big one as it sheds, at most a blow.
 const SHED_POPS := 3
-# A slime this many inside (three sizes up) takes in rested ones round it.
-const BIG_TAKES := 27
 # A big one over this game's player is drawn see-through, this much of it:
 # the player stands behind a 12x's picture (12 x 28 px tall) whenever it is
 # south of them. Over them means within its body - BODY_HALF either side,
@@ -299,6 +300,32 @@ const SEE_THROUGH := 0.45
 const BODY_HALF := 10.0
 const BODY_TOP := 22.0
 const BODY_FOOT := 2.0
+# THE MAGNET (0.179.0). The owner: "slimes to converge no matter what size it
+# only grows when it hits the number slimes should have a slight magnet pull
+# that pulls other slimes into it the biggest slimes have the biggest pull".
+# Every merged slime (two or more inside) pulls the slimes round it that hold
+# fewer, within PULL_REACH_BASE + PULL_REACH a size, by PULL_BASE + PULL_GROW
+# a size of a stride (PULL_MOST at most): a slight nudge from a small one,
+# nearly a whole step from a 20x. And every merged slime takes in the rested
+# slimes touching its body, whatever their size (not only 27 and up). Found on
+# a coarse map (_build_pull(): PULL_CELL squares, each holding the biggest
+# magnet that reaches it), built once a step; each slime reads its own square.
+const PULL_CELL := 48.0
+const PULL_REACH_BASE := 8.0
+const PULL_REACH := 12.0
+const PULL_BASE := 0.1
+const PULL_GROW := 0.045
+const PULL_MOST := 1.0
+# THE TIDE PUSHES THE SLIMES (0.179.0). The owner: "water is not pushing
+# enemies". The Water boss's tide (waterarena.gd, TIDE_GROUP): while it comes
+# in, every slime it reaches is carried to its front, packed within TIDE_PACK
+# inland of it - never left inside the wall of water; while it stands, one in
+# it wades at WADE of its step; one born in it floats up to its front
+# (_float_up()). A wet slime (alone, merging) may merge at once - so a tide
+# leaves bigger slimes behind, as in the owner's tide mock-up.
+const TIDE_GROUP := &"water_arena"
+const TIDE_PACK := 14.0
+const WADE := 0.55
 
 # Floor it may stand on, and rectangles it must stay out of (the corridor).
 var arena: Rect2 = Rect2(0, 0, 1024, 768)
@@ -488,6 +515,17 @@ var _pairs := PackedInt32Array()
 var _bigs := PackedInt32Array()
 # Ever a big one in this node's life: from then on every write sends sizes.
 var _had_big: bool = false
+# THE MAGNET: the coarse map, its size, and this step's merged slimes.
+var _pull_owner := PackedInt32Array()
+var _pull_held := PackedInt32Array()
+var _pull_stamp := PackedInt32Array()
+var _pw: int = 1
+var _ph: int = 1
+# THE TIDE: each water this step - where it is, its side, and whether it is
+# coming in (carrying) or standing.
+var _tide_rects: Array[Rect2] = []
+var _tide_sides := PackedInt32Array()
+var _tide_coming := PackedByteArray()
 # The party's other players this step, those on the arena's floor (`others`).
 var _others_now := PackedVector2Array()
 
@@ -656,6 +694,12 @@ func set_arena(rect: Rect2) -> void:
 	_m_stamp.resize(_gw * _gh)
 	_m_stamp.fill(0)
 	_m_owner.resize(_gw * _gh)
+	_pw = maxi(1, int(ceil(rect.size.x / PULL_CELL)))
+	_ph = maxi(1, int(ceil(rect.size.y / PULL_CELL)))
+	_pull_owner.resize(_pw * _ph)
+	_pull_held.resize(_pw * _ph)
+	_pull_stamp.resize(_pw * _ph)
+	_pull_stamp.fill(0)
 
 
 func clear() -> void:
@@ -778,6 +822,8 @@ func _place(i: int, spot: Vector2, sway: float, number: int, health: float, land
 	unit[i] = health
 	rest[i] = _clock + MERGE_FIRST
 	size_x[i] = 1.0
+	if not _tide_rects.is_empty():
+		_float_up(i)
 	alive += 1
 
 
@@ -1122,14 +1168,16 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 			_sum_y[c] += y
 			# SLIMES MERGE: the first rested slime in a cell owns it this step;
 			# the next rested one there merges with it.
-			if merge_on and rest[i] <= now:
-				if _m_stamp[c] != stamp:
-					_m_stamp[c] = stamp
-					_m_owner[c] = i
-				elif _pairs.size() < MERGE_A_STEP * 2:
-					_pairs.append(_m_owner[c])
-					_pairs.append(i)
-				if held[i] >= BIG_TAKES:
+			if merge_on:
+				if rest[i] <= now:
+					if _m_stamp[c] != stamp:
+						_m_stamp[c] = stamp
+						_m_owner[c] = i
+					elif _pairs.size() < MERGE_A_STEP * 2:
+						_pairs.append(_m_owner[c])
+						_pairs.append(i)
+				# THE MAGNET: every merged slime takes in and pulls.
+				if held[i] >= 2:
 					_bigs.append(i)
 			var nx0: float = x - tx
 			var ny0: float = y - ty
@@ -1166,6 +1214,8 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 		_ky1 = maxf(_ky1, grown.end.y + 1.0)
 	if merge_on:
 		_merge_found(stamp)
+		_build_pull(stamp)
+	_find_tides()
 
 
 func _merge_found(stamp: int) -> void:
@@ -1199,6 +1249,79 @@ func _merge_found(stamp: int) -> void:
 				var dy: float = py[j] - py[b]
 				if dx * dx + dy * dy <= reach * reach and merge_slimes(b, j):
 					took += 1
+
+
+func _build_pull(stamp: int) -> void:
+	"""THE MAGNET's coarse map for this step: each PULL_CELL square holds the
+	merged slime with the most inside whose pull reaches it."""
+	var ox: float = arena.position.x
+	var oy: float = arena.position.y
+	var pw: int = _pw
+	var ph: int = _ph
+	for b in _bigs:
+		if state[b] != 1:
+			continue
+		var reach: float = PULL_REACH_BASE + PULL_REACH * size_x[b]
+		var x0: int = clampi(int((px[b] - reach - ox) / PULL_CELL), 0, pw - 1)
+		var x1: int = clampi(int((px[b] + reach - ox) / PULL_CELL), 0, pw - 1)
+		var y0: int = clampi(int((py[b] - reach - oy) / PULL_CELL), 0, ph - 1)
+		var y1: int = clampi(int((py[b] + reach - oy) / PULL_CELL), 0, ph - 1)
+		var inside: int = held[b]
+		for row in range(y0, y1 + 1):
+			for col in range(x0, x1 + 1):
+				var c: int = row * pw + col
+				if _pull_stamp[c] != stamp or inside > _pull_held[c]:
+					_pull_stamp[c] = stamp
+					_pull_owner[c] = b
+					_pull_held[c] = inside
+
+
+func _find_tides() -> void:
+	"""THE TIDE: every Water boss's water in this step, as waterarena.gd has
+	it on this screen."""
+	_tide_rects.clear()
+	_tide_sides.clear()
+	_tide_coming.clear()
+	if not is_inside_tree():
+		return
+	for water in get_tree().get_nodes_in_group(TIDE_GROUP):
+		if not water.has_method("flood"):
+			continue
+		var r: Rect2 = water.call("flood")
+		if not r.has_area():
+			continue
+		_tide_rects.append(r)
+		_tide_sides.append(int(water.get("side")))
+		_tide_coming.append(1 if bool(water.call("coming_in")) else 0)
+
+
+static func tide_front(r: Rect2, from_side: int, pack: float) -> Vector2:
+	"""Just past the front of water `r` come from `from_side` (0 left, 1 right,
+	2 top, 3 bottom): `pack` px inland of it, as a point on its axis - x for a
+	side tide, y for a top or bottom one (the other is left as NAN)."""
+	match from_side:
+		0:
+			return Vector2(r.end.x + pack, NAN)
+		1:
+			return Vector2(r.position.x - pack, NAN)
+		2:
+			return Vector2(NAN, r.end.y + pack)
+	return Vector2(NAN, r.position.y - pack)
+
+
+func _float_up(i: int) -> void:
+	"""A slime born in the water comes up at its front."""
+	for t in _tide_rects.size():
+		var r: Rect2 = _tide_rects[t]
+		if r.has_point(Vector2(px[i], py[i])):
+			var front: Vector2 = tide_front(r, _tide_sides[t], 1.0 + phase[i] * TIDE_PACK)
+			if is_nan(front.y):
+				px[i] = clampf(front.x, arena.position.x + SIDE_EDGE, arena.end.x - SIDE_EDGE)
+				bx[i] = px[i]
+			else:
+				py[i] = clampf(front.y, arena.position.y + EDGE, arena.end.y - EDGE)
+				by[i] = py[i]
+			return
 
 
 func merge_slimes(a: int, b: int) -> bool:
@@ -1268,6 +1391,16 @@ func _move_some(count: int) -> void:
 	var sway: float = _st_sway
 	var last_row: int = gh1 * gw
 	var had_big: bool = _had_big
+	var merge_on: bool = merging
+	var now: float = _clock
+	var stamp: int = _step_n
+	var pulling: bool = merge_on and not _bigs.is_empty()
+	var pw: int = _pw
+	var pw1: int = _pw - 1
+	var ph1: int = _ph - 1
+	var aox: float = arena.position.x
+	var aoy: float = arena.position.y
+	var n_tides: int = _tide_rects.size()
 	for i in range(from, to):
 		var s: int = state[i]
 		if s == 0:
@@ -1366,6 +1499,21 @@ func _move_some(count: int) -> void:
 		# Its own room, if it is near (_make_room()).
 		mx += _rx[i] * ROOM_PUSH * step
 		my += _ry[i] * ROOM_PUSH * step
+		# THE MAGNET: toward the merged slime with the most inside that
+		# reaches its square, if it holds more than this one.
+		if pulling:
+			var pc: int = clampi(int((y - aoy) / PULL_CELL), 0, ph1) * pw + clampi(int((x - aox) / PULL_CELL), 0, pw1)
+			if _pull_stamp[pc] == stamp:
+				var o: int = _pull_owner[pc]
+				if o != i and state[o] == 1 and held[o] > held[i]:
+					var gx: float = px[o] - x
+					var gy: float = py[o] - y
+					var gd: float = sqrt(gx * gx + gy * gy)
+					var g: float = size_x[o]
+					if gd > 0.5 and gd <= PULL_REACH_BASE + PULL_REACH * g:
+						var pull: float = stride * minf(PULL_MOST, PULL_BASE + PULL_GROW * g)
+						mx += gx / gd * pull
+						my += gy / gd * pull
 		# Carried from the last step, never a full turn at once - but at the
 		# player it stops: carried on at a late stage's stride (up to 8.75 px a
 		# step, endlessrun.gd stage_speed()) it slid through them and back.
@@ -1376,6 +1524,27 @@ func _move_some(count: int) -> void:
 		vy[i] = my
 		x = clampf(x + mx * turns, left, right)
 		y = clampf(y + my * turns, top, bottom)
+		# THE TIDE: carried to the front while it comes in; wading in it while
+		# it stands; wet, so ready to merge.
+		if n_tides > 0:
+			for t in n_tides:
+				var r: Rect2 = _tide_rects[t]
+				if not r.has_point(Vector2(x, y)):
+					continue
+				# Rested at once: 0, not the clock - a float32 copy of the clock
+				# can be a hair past it and miss the next step.
+				if merge_on and rest[i] > now:
+					rest[i] = 0.0
+				if _tide_coming[t] == 1:
+					var front: Vector2 = tide_front(r, _tide_sides[t], 1.0 + phase[i] * TIDE_PACK)
+					if is_nan(front.y):
+						x = clampf(front.x, left, right)
+					else:
+						y = clampf(front.y, top, bottom)
+				else:
+					x = bx[i] + (x - bx[i]) * WADE
+					y = by[i] + (y - by[i]) * WADE
+				break
 		if y >= ky0 and y <= ky1 and x >= kx0 and x <= kx1:
 			for rect in _kept_rects:
 				# Its walls' width further out at the sides (HELD_OUT_SIDES).

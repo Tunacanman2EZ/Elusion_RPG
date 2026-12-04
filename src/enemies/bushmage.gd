@@ -155,6 +155,7 @@ func _physics_process(_delta: float) -> void:
 	if _dozes():
 		return
 	if waits_this_tick():
+		_wait_drift()
 		return
 	# is_instance_valid, not == null: the target may be another player's
 	# picture (shared monsters), freed the moment they leave the area.

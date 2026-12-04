@@ -16193,6 +16193,123 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The axe barrier: the warrior's right-click (the same 0.179.0)
+
+The owner, 4 Dec: "lets add warriors right click attack i want 5 mythic axes
+to spawn around character and spin in a circle around the character like a
+barrior", "right click only works when the axe is equipped", and "add some
+lightning effects so the weapon looks more attractable make sure to measure
+ms and optimize". Right-click was free for the warrior (Space and left-click
+attack; the healer's aura is the only right-click).
+
+- **`src/projectiles/axebarrier.gd`**, a child of the warrior (first, so the
+  far axes are behind its picture; the near ones `z_index` 1): `AXES` (5)
+  axes, the thrown axe's own frames (`axe_frames()`, read from
+  spinningaxe.tscn's SceneState without making it), `RADIUS` (46) round the
+  body (`MIDDLE`), a turn every `TURN_SECONDS` (1). Lightning from each axe
+  to the next (`_draw_bolts()` on one child, `RangeRing.unshaded()` so the
+  dark does not eat it): two strands, glow under core, a branch, a flicker,
+  the zigzag new every `BOLT_EVERY`; a spark where it cuts.
+- **What it cuts**: each monster within `RADIUS` + `AXE_REACH` that an axe
+  is sweeping past (`SWEEP` of its angle), once a pass (`CUT_GAP`):
+  `CUT_SHARE` (a quarter) of a swing and the axe's bleed, not through a wall.
+  5 cuts a turn on one monster - 1.25 swings a second, under the thrown
+  axe spinning at its slowest, so the server's books for the Double Axe
+  (gamedata.py `combat_bounds()`) need nothing new.
+- **The throw and the barrier take turns** (warrior.gd THE AXE BARRIER):
+  right-click (or the touch pad's "Axes", `touch_skill_name()`) the frame it
+  goes down raises it with the Double Axe in hand (`raise_barrier()`, the
+  thrown axe called home) and lowers it (`lower_barrier()`); a throw
+  (`attack_action()`), the axe taken off, a death, the Descent's room change
+  and running out of mana lower it.
+- **Mana**: `MANA_SHARE` (5%) of the mana a second; it will not go up with
+  less than a second's worth ("Not enough mana").
+- **The roll applies** (the owner: "1% and 10% still apply to that attack"):
+  each raise rolls as each throw does, apart, with the same chances and the
+  GM panel's Roll switches (`common_forced()`, `rare_forced()`): WIDE (1 in
+  10) puts the ring `SpinningAxe.WIDE_REACH` times as far out (`radius()`) -
+  more is cut, nothing harder; BLOODY (1 in 100) flings blood off the ring
+  and spatters round it (the thrown axe's particles), its lightning red.
+  Both ride the "ring" word's flags (`FLAG_WIDE`, `FLAG_BLOODY`), so others
+  see the roll.
+- **Everyone else sees it**: `Presence.tell_attack("ring", ...)`, flag 1 up -
+  again every `RESEND` (2 s) while up - and 0 away; remoteattacks.gd
+  `_ring()` puts a picture (`cosmetic`, no reach, no mana) round their body
+  that goes on its own `HOLD_SECONDS` after the last word. **"ring" is new to
+  the server** (presence.py `ATTACK_KINDS`, last, so the numbers before it
+  hold) and a server without it refuses the whole batch of attack pictures
+  it is in: **server first.**
+- **Measured** (zz/barrierbench.gd, the Testing Ground, 3,000 slimes and 200
+  poison slimes round a god-mode warrior, the barrier up against not):
+  frames 11.1 -> 11.3-11.5 ms median; physics 4.1 -> 5.6-6.1 ms - the
+  monsters it cuts (3,900 cuts in 10 s: wounds, deaths, splits), not the
+  barrier: one check of 85-94 monsters is 0.04-0.14 ms, every third tick. It
+  asks the physics once a check (one shape query, `_enemies_touching()`)
+  instead of keeping an Area2D, which the physics updates every tick.
+
+`_test_the_axe_barrier()` (testrunner_14); the API's test_presence.py checks
+"ring".
+
+### Waiters walk in (the same 0.179.0)
+
+The owner, spawning hundreds into the Testing Ground from the GM panel: "if i
+spawn in more enemies through testing they just stand there" - his readout,
+446 monsters, 68 fighting, 370 waiting their turn. Since 0.76.0 (SEATS) only
+`FIGHT_SEATS` (64) fight a player at once and the rest waited WHERE THEY
+APPEARED, so a spawn round you left a ring of statues with a gap before the
+fight.
+
+- **A waiter walks to a place of its own** (baseenemy.gd `_wait_turn()`,
+  WAITERS WALK IN): on its own side of its target, `WAIT_RING_IN` (20) past
+  the fighters' outer ring plus up to `WAIT_RING_DEEP` (140) by its id
+  (`wait_place()`, `_wait_share()`), so the crowd stands round the fight, not
+  in a pile. `WAIT_WALK` (0.8) of its speed, a plain step a tick
+  (`_wait_drift()` between its think beats, in baseenemy.gd's brain and
+  bushmage.gd's) - no steering, no sliding - kept on the floor by
+  `clamp_to_navigation()` on its beat. Only ever in: one nearer than its
+  place stands. Seats are as before; the nearest take the free ones.
+- **No resting slide while it waits.** With it, hundreds standing close
+  doubled the physics (zz/waitbench.gd, the Testing Ground, 450 poison
+  slimes, the warrior still: 8.7 ms a tick before, 16.7 walked in with the
+  slide, 8.3 without). Holding attack it is about 5 ms more a tick in the
+  container (11.7 -> 16.8): the warrior's blows now reach far more of them.
+
+`_test_waiters_walk_in()` (testrunner_14); the 0.76.0 seat tests still pass.
+
+### The magnet, and the tide pushes the slimes (0.179.0)
+
+The owner, 4 Dec, after trying 0.177.0: "i also want slimes to converge no
+matter what size it only grows when it hits the number slimes should have a
+slight magnet pull that pulls other slimes into it the biggest slimes have
+the biggest pull", and "water is not pushing enemies also". Alone only, as
+merging is (swarm.gd `merging`).
+
+- **Every merged slime pulls** (swarm.gd THE MAGNET): the slimes round it
+  holding fewer, within `PULL_REACH_BASE` + `PULL_REACH` (8 + 12 px) a size,
+  by `PULL_BASE` + `PULL_GROW` (0.1 + 0.045) of a stride a size, at most
+  `PULL_MOST` (1): a slight nudge from a small one, nearly a whole step from
+  a 20x 248 px off. `_build_pull()` makes a coarse map once a step
+  (`PULL_CELL` 48 px squares, each the merged slime with the most inside
+  that reaches it); `_move_some()` reads each slime's square.
+- **Every merged slime takes in what touches it** (`_bigs` is every slime
+  with 2 or more inside - it was 27 and up), whether it rests or not; what
+  it takes must have rested, or be wet. The size still steps up only at
+  the numbers (`size_for()`).
+- **The tide** (the Water boss's, waterarena.gd, found by its group
+  `TIDE_GROUP` each step, `_find_tides()`): coming in, every slime it
+  reaches is carried to its front, within `TIDE_PACK` (14 px) past it
+  (`tide_front()`) - never left in the wall of water; standing, a slime in
+  it wades at `WADE` (0.55) of its step; one born in it floats up to its
+  front (`_float_up()`, from `_place()`). A wet slime rests no longer, so a
+  tide leaves bigger slimes behind. Elites and bosses are not carried.
+- **Faster again**: the crowd gathers into fewer bodies (zz/endless4bench.gd,
+  alone, frame medians): stage 15 4.6 -> 3.9 ms (1,588 bodies, the biggest
+  3,919 after 20 s), stage 25 6.5 -> 5.6 ms (p99 10.8 -> 8.5; a 5,000 formed
+  within the 20 s). In play: a boss forms fast at late stages - the pull is
+  the knob.
+
+`_test_the_magnet_and_the_tide()` (testrunner_14).
+
 ### A loading screen from Play until the town is ready (0.178.0)
 
 The owner, 4 Dec: "when character loads in we want a loading screen to load
