@@ -60,11 +60,11 @@ var _rng := RandomNumberGenerator.new()
 static func arenas() -> Array:
 	"""Every arena whole, then every effect of each, in the sweep's order."""
 	var out: Array = []
-	for land in LANDS:
-		out.append(_entry("the %s arena" % land, "arena", land, "on", 1, 1))
-	for land in LANDS:
-		for effect in EFFECTS.get(land, []):
-			out.append(_entry("%s %s" % [land, effect[0]], "arena_event", "%s:%s" % [land, effect[1]],
+	for land_name in LANDS:
+		out.append(_entry("the %s arena" % land_name, "arena", land_name, "on", 1, 1))
+	for land_name in LANDS:
+		for effect in EFFECTS.get(land_name, []):
+			out.append(_entry("%s %s" % [land_name, effect[0]], "arena_event", "%s:%s" % [land_name, effect[1]],
 				"a second", int(effect[2]), int(effect[3])))
 	return out
 

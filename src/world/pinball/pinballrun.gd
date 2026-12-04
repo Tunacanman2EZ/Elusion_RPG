@@ -2740,9 +2740,9 @@ func _build_world() -> void:
 		fm.set_shader_parameter("still_scale", Vector2(1, 1200.0 / H))
 		fm.set_shader_parameter("still_offset", Vector2(0, top / H))
 		floor_mats.append(fm)
-		var pm: MeshInstance3D = _put(plane, fm, _w(Vector2(W / 2.0, top + 600.0), float(FLOORS[fl]["h"])))
-		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		floor_boxes.append(AABB(pm.position + plane.get_aabb().position - Vector3(0, 0.05, 0), plane.get_aabb().size + Vector3(0, 0.6, 0)))
+		var floor_plane: MeshInstance3D = _put(plane, fm, _w(Vector2(W / 2.0, top + 600.0), float(FLOORS[fl]["h"])))
+		floor_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		floor_boxes.append(AABB(floor_plane.position + plane.get_aabb().position - Vector3(0, 0.05, 0), plane.get_aabb().size + Vector3(0, 0.6, 0)))
 	var stone := _mat(Color(0.14, 0.09, 0.2), 0.1, 0.8)
 	var trim := _mat(GOLD.darkened(0.15), 0.85, 0.3)
 	trim.emission_enabled = true
@@ -3008,27 +3008,27 @@ func _build_world() -> void:
 		var pivot := Node3D.new()
 		pivot.position = _w(f["pivot"], height_at((f["pivot"] as Vector2).y) + 0.07)
 		world.add_child(pivot)
-		var len: float = float(f["len"]) * S
+		var flipper_len: float = float(f["len"]) * S
 		var ivory := _mat(Color(0.97, 0.95, 0.9), 0.0, 0.3)
 		var fb := BoxMesh.new()
-		fb.size = Vector3(len, 0.12, 0.17)
-		_put(fb, ivory, Vector3(len / 2.0, 0, 0), pivot)
+		fb.size = Vector3(flipper_len, 0.12, 0.17)
+		_put(fb, ivory, Vector3(flipper_len / 2.0, 0, 0), pivot)
 		var tip := CylinderMesh.new()
 		tip.top_radius = 0.075
 		tip.bottom_radius = 0.075
 		tip.height = 0.12
-		_put(tip, ivory, Vector3(len, 0, 0), pivot)
+		_put(tip, ivory, Vector3(flipper_len, 0, 0), pivot)
 		var base := CylinderMesh.new()
 		base.top_radius = 0.12
 		base.bottom_radius = 0.12
 		base.height = 0.13
 		_put(base, ivory, Vector3.ZERO, pivot)
 		var stripe := BoxMesh.new()
-		stripe.size = Vector3(len * 0.9, 0.125, 0.05)
+		stripe.size = Vector3(flipper_len * 0.9, 0.125, 0.05)
 		var fc: Color = GOLD if f.get("upper", false) else [COLOURS["fire"], COLOURS["dark"].lightened(0.2), COLOURS["light"]][int(f["floor"])]
 		var smat := _mat(fc, 0.0, 0.4, 0.5)
 		stripe_mats.append(smat)
-		_put(stripe, smat, Vector3(len / 2.0, 0.003, 0), pivot)
+		_put(stripe, smat, Vector3(flipper_len / 2.0, 0.003, 0), pivot)
 		var cap := CylinderMesh.new()
 		cap.top_radius = 0.05
 		cap.bottom_radius = 0.05
@@ -3313,7 +3313,7 @@ func _join(list: Array, parent: Node3D, mat: Material, shadow: int) -> int:
 	var one := MeshInstance3D.new()
 	one.mesh = st.commit()
 	one.material_override = mat
-	one.cast_shadow = shadow
+	one.cast_shadow = shadow as GeometryInstance3D.ShadowCastingSetting
 	parent.add_child(one)
 	joined_meshes.append(one)
 	for mi in list:
@@ -3857,9 +3857,9 @@ func _paint_effect(fl: int) -> void:
 			# the updraft: streaks rising up the floor
 			for i in 50:
 				var x: float = r.randf_range(40.0, 1200.0)
-				var len: float = r.randf_range(70.0, 180.0)
+				var streak: float = r.randf_range(70.0, 180.0)
 				var y: float = yb - fposmod(r.randf() * (yb - y0) + t * 620.0 * r.randf_range(0.8, 1.3), yb - y0)
-				cv.draw_line(Vector2(x, y), Vector2(x, minf(yb, y + len)), Color(0.85, 1.0, 0.95, 0.5 * k), 4.0)
+				cv.draw_line(Vector2(x, y), Vector2(x, minf(yb, y + streak)), Color(0.85, 1.0, 0.95, 0.5 * k), 4.0)
 				cv.draw_circle(Vector2(x, y), 3.0, Color(1, 1, 1, 0.6 * k))
 		"earth":
 			cv.draw_colored_polygon(shape, Color(0.3, 0.18, 0.05, 0.16 * k))
@@ -4411,16 +4411,17 @@ func _paint_panel() -> void:
 	_text(Vector2(1064, 446), "THE SHOTS  ·  MADE / TRIED", 14, GOLD, null, true)
 	for i in SHOTS.size():
 		var nm: String = SHOTS[i]
+		@warning_ignore("integer_division")
 		var box := Rect2(888 + (i % 2) * 178, 455 + (i / 2) * 21, 172, 19)
-		var tr: int = int(tries.get(nm, 0))
+		var shots_tried: int = int(tries.get(nm, 0))
 		var mk: int = int(makes.get(nm, 0))
 		var fl: float = float(ramp_at[nm]["flash"]) if ramp_at.has(nm) else float(spirit["flash"])
 		var riding: bool = balls.any(func(b: Dictionary) -> bool: return b.get("ride", "") == nm)
 		cv.draw_rect(box, Color(GOLD, 0.05 + 0.25 * fl + (0.12 if riding else 0.0)))
-		if tr > 0:
-			cv.draw_rect(Rect2(box.position + Vector2(0, box.size.y - 3), Vector2(box.size.x * mk / tr, 3)), Color(0.5, 1.0, 0.55, 0.85))
-		_text(box.position + Vector2(6, 14), str(SHOT_NAME[nm]), 12, INK if tr > 0 else Color(INK, 0.45), _font)
-		var right: String = ("%d/%d  %d%%" % [mk, tr, roundi(100.0 * mk / tr)]) if tr > 0 else "-"
+		if shots_tried > 0:
+			cv.draw_rect(Rect2(box.position + Vector2(0, box.size.y - 3), Vector2(box.size.x * mk / shots_tried, 3)), Color(0.5, 1.0, 0.55, 0.85))
+		_text(box.position + Vector2(6, 14), str(SHOT_NAME[nm]), 12, INK if shots_tried > 0 else Color(INK, 0.45), _font)
+		var right: String = ("%d/%d  %d%%" % [mk, shots_tried, roundi(100.0 * mk / shots_tried)]) if shots_tried > 0 else "-"
 		if riding:
 			right = "CLIMBING..."
 		_text(Vector2(box.end.x - 6 - _width(right, 12), box.position.y + 14), right, 12, GOLD if riding else Color(INK, 0.8))
@@ -4471,7 +4472,7 @@ static func _short(n: int) -> String:
 	if n >= 1000000:
 		return "%.1fM" % (n / 1000000.0)
 	if n >= 1000:
-		return "%dK" % (n / 1000)
+		return "%dK" % floori(n / 1000.0)
 	return str(n)
 
 

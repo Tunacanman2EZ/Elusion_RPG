@@ -258,10 +258,10 @@ static func sprite_frames() -> SpriteFrames:
 	return frames
 
 
-static func heal_each(max_hp: int, scale: int = 1) -> int:
-	"""One tick's heal for a maximum of `max_hp` - `scale` times the share
+static func heal_each(max_hp: int, times: int = 1) -> int:
+	"""One tick's heal for a maximum of `max_hp` - `times` times the share
 	for a doubled aura."""
-	return maxi(1, ceili(float(max_hp) * HEAL_SHARE * float(scale) / float(TICK_FRAMES.size())))
+	return maxi(1, ceili(float(max_hp) * HEAL_SHARE * float(times) / float(TICK_FRAMES.size())))
 
 
 func heal_scale() -> int:
@@ -293,7 +293,9 @@ func _ready() -> void:
 	_picture.offset = -RING_FROM_MIDDLE
 	var unshaded := CanvasItemMaterial.new()
 	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	_picture.material = gold_material() if doubled else unshaded
+	_picture.material = unshaded
+	if doubled:
+		_picture.material = gold_material()
 	add_child(_picture)
 	_dress_up()
 	_picture.frame_changed.connect(_on_frame_changed)
@@ -359,7 +361,9 @@ func _dress_up() -> void:
 	shaft.name = "shaft"
 	shaft.centered = false
 	shaft.texture = shaft_texture()
-	shaft.material = gold_material() if doubled else unshaded
+	shaft.material = unshaded
+	if doubled:
+		shaft.material = gold_material()
 	shaft.position = pillar_top_left() - Vector2(0.0, SHAFT_HEIGHT)
 	add_child(shaft)
 	light = PointLight2D.new()
@@ -583,7 +587,7 @@ func reaches_my_party() -> bool:
 	return Party.is_member(str(caster.get("display_name")))
 
 
-func reach_the_party(me: Node2D, reached: Array[Node2D]) -> void:
+func reach_the_party(me: Node2D, covered: Array[Node2D]) -> void:
 	"""THE GOLD STAFF'S 1%: a copy of the aura on every party member this game
 	draws - this game's player and the pictures in the party - wherever they
 	stand, but not on one the ring or its blobs reach already."""
@@ -597,7 +601,7 @@ func reach_the_party(me: Node2D, reached: Array[Node2D]) -> void:
 			members.append(picture as Node2D)
 	var parent: Node = get_parent() if get_parent() != null else self
 	for member in members:
-		if member in reached or inside(feet_of(member)):
+		if member in covered or inside(feet_of(member)):
 			continue
 		var copy := HealAura.new()
 		copy.name = "healaura_party"

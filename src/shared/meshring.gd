@@ -126,6 +126,7 @@ func send(buffer: PackedFloat32Array, count: int) -> void:
 	while nothing was and nothing is drawn."""
 	if drawer == null or stride <= 0:
 		return
+	@warning_ignore("integer_division")
 	var most: int = buffer.size() / stride
 	count = mini(count, most)
 	if count <= 0:

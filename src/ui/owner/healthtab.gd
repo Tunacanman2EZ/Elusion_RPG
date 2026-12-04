@@ -888,9 +888,9 @@ static func machine_rows(machine: Dictionary) -> Array:
 	var rows: Array = []
 	if machine.get("load1") != null:
 		var cores: int = int(machine.get("cores", 1)) if machine.get("cores") != null else 1
-		var load: float = float(machine.get("load1"))
-		rows.append(["Load", "%.2f on %d core%s" % [load, cores, "" if cores == 1 else "s"],
-			SAY_BAD if load >= cores else (SAY_WARN if load >= 0.7 * cores else ROW_VALUE)])
+		var load_now: float = float(machine.get("load1"))
+		rows.append(["Load", "%.2f on %d core%s" % [load_now, cores, "" if cores == 1 else "s"],
+			SAY_BAD if load_now >= cores else (SAY_WARN if load_now >= 0.7 * cores else ROW_VALUE)])
 	if machine.get("mem_free_mb") != null:
 		rows.append(["Memory free", "%s MB" % GameConstants.commas(int(machine.get("mem_free_mb")))])
 	if machine.get("disk_free_gb") != null:

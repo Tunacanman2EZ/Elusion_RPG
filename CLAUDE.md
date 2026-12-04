@@ -16193,6 +16193,74 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Marbled slimes (0.184.0)
+
+The owner, of the colours mock-up (scratchpad mergevid/colors.py, the
+"Marbled mixes" he chose): "lets just add the look it also declutters
+slimes". Only the look - a slime still bites as the stage's land (he chose
+not to have old slimes keep their land's touch: "cost went up a lot
+already").
+
+- **A merged slime counts its lands** (swarm.gd, MARBLED SLIMES): `_mix`
+  holds how many of each of `LANDS` (the seven, Element's order) are inside
+  each slot, and `mixed` says it holds more than one. `merge_slimes()` calls
+  `_mix_in()` - two of one land stay plain (nothing kept); an element that is
+  no land leaves the old rule, the bigger one's colour. `_shed()` calls
+  `_mix_out()`: each land keeps its share of what is left (the largest
+  parts left over made whole first), the pops thrown off are the lands
+  lost, and a slime down to one land is plain again in that colour.
+  `_place()` makes every newborn plain.
+- **What the shader is told**: `encode_mix()` - the `MIX_SHOWN` (4) lands
+  it holds most of (ties to the first in LANDS), each at least a sixteenth -
+  as two whole numbers: COLOR.b, 1 + a bit a land x 16 + the first cut;
+  CUSTOM.w, -(1 + the second cut x 16 + the third), in place of the hue.
+  Both are under 2,049 because **the web build's renderer keeps a
+  MultiMesh's colour and custom data as half floats** - checked by drawing
+  in the container with opengl3: every slime showed only its own lands.
+  `_write_buffer()` writes COLOR.b for every slime every write (0 for a
+  plain one), since an instance draws a different slime each write.
+  `decode_mix()` reads the numbers back the way the shader does, for the suite.
+- **The shader** (swarm.gdshader `marble_hue()`): smooth noise on the art's
+  own pixels (`NOISE_CELL` 2.33 px across, swaying `SWAY`), offset by the
+  slime's phase, and `NOISE_Q` - where that noise's values fall in
+  sixteenths, measured - so a land's share of the noise is its share of the
+  body; each pixel takes its land's hue from `land_hues` (set by swarm.gd
+  from Element's hues). A plain slime takes the old path. In a party slimes
+  do not merge yet, so marbling shows alone.
+
+`_test_marbled_slimes()` (testrunner_14; sabotage-caught: the buffer not
+clearing COLOR.b for a plain slime, lands not counted on a merge). Film:
+outputs marble184/ (stages 7-9, dark, light and wind).
+
+### The editor's warnings, cleared (the same 0.184.0)
+
+The owner's Output panel on opening the editor: ten "GDScript::reload"
+warnings - integer division, "RangeRing" with a global class's name four
+times, healaura.gd's `scale` and `reached` shadowing and two ternaries of
+different types, and a variable called `load`. **A headless run never
+prints the editor's warnings**, and the suite's shadow checks did not see
+these kinds, so they were listed from Godot's own language server: the
+editor started headless with `--lsp-port`, every script under src/ sent to
+it (textDocument/didOpen) and its diagnostics read back (scratchpad
+lspwarn.py). 100 in all; the 26 outside the suite's own scripts are gone:
+- the four `const RangeRing := preload(...)` lines removed (axebarrier,
+  chainlightning, chargedground, circlelasers) - RangeRing is a global class;
+  clothrun.gd's `Party` (clothparty.gd, not the global Party) is
+  `ClothParty`;
+- healaura.gd: `heal_each(max_hp, times)`, `reach_the_party(me, covered)`,
+  the gold material set by an `if` (a ShaderMaterial or a CanvasItemMaterial
+  in one ternary);
+- renamed locals: healthtab.gd `load_now`; crownfallrun.gd `spark`,
+  `rime_gap`, `pick`, and an unused `taken` gone; pinballrun.gd
+  `flipper_len`, `streak`, `shots_tried`, `floor_plane`; pinballscreen.gd
+  `look_style`; arenabench.gd `land_name`;
+- divisions meant whole marked `@warning_ignore("integer_division")`
+  (meshring.gd, the pinball panel's rows) or written so (crownfall's
+  `parts.size() * 2 > PARTS_MOST`, the same test; pinball's `floori(n /
+  1000.0)`); pinball's shadow setting cast to its enum.
+Nothing plays differently. 74 are left in the suite's own scripts (they
+show only when the suite is opened).
+
 ### Slimes meet, the lava pushes them, the big ones are heavy (0.183.0)
 
 The owner: "slimes need to merge faster", "i find that alot of them hop

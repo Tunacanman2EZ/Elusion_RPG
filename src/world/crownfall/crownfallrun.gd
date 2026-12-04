@@ -2191,13 +2191,13 @@ func _land_breaks(k: Dictionary, mid: Vector2, b) -> void:
 	match k["land"]:
 		"fire":
 			_burst(mid, c, 18, 240.0)
-			var step: int = int(k.get("spark", 0))
-			if step < FIRE_SPREAD:
+			var spark: int = int(k.get("spark", 0))
+			if spark < FIRE_SPREAD:
 				for o in _bricks_near(mid):
 					if o["hp"] > 0 and o["kind"] == "land" and o["land"] == "fire" and o["burn"] < 0.0 \
 							and (o["rect"] as Rect2).grow(6.0).intersects(k["rect"]):
 						o["burn"] = 0.22
-						o["spark"] = step + 1
+						o["spark"] = spark + 1
 		"ice":
 			_burst(mid, c, 18, 280.0, 0.4)
 		"water":
@@ -3542,11 +3542,11 @@ func wave_brick(x: float, below: float) -> bool:
 			spots.append(c)
 	if spots.is_empty():
 		return false
-	var c: Vector2i = spots[rng.randi_range(0, spots.size() - 1)]
-	var k := _add(c.x, c.y, "land", "water", 1)
+	var pick: Vector2i = spots[rng.randi_range(0, spots.size() - 1)]
+	var k := _add(pick.x, pick.y, "land", "water", 1)
 	k["flash"] = 1.0
 	k["tide"] = true
-	gone_at.erase(c)
+	gone_at.erase(pick)
 	breakable += 1
 	return true
 
@@ -3730,7 +3730,7 @@ func _frame_life(dt: float) -> void:
 
 
 func _burst(at: Vector2, c: Color, n: int, speed: float, gravity: float = 1.0) -> void:
-	if parts.size() > PARTS_MOST / 2:
+	if parts.size() * 2 > PARTS_MOST:
 		# the air is full (a Fireball through a crowd): a third as many
 		n = ceili(n * 0.35)
 	for i in n:
@@ -3850,11 +3850,11 @@ func _draw_frost_coat(r: Rect2) -> void:
 	"""A FROST COAT: a pale sheet over the brick, rime along its top."""
 	_cv.draw_rect(r, Color(0.86, 0.95, 1.0, 0.42))
 	_cv.draw_rect(Rect2(r.position, Vector2(r.size.x, maxf(2.0, r.size.y * 0.25))), Color(1, 1, 1, 0.55))
-	var step: float = maxf(4.0, r.size.x / 5.0)
-	var x: float = r.position.x + step * 0.5
+	var rime_gap: float = maxf(4.0, r.size.x / 5.0)
+	var x: float = r.position.x + rime_gap * 0.5
 	while x < r.end.x - 1.0:
 		_cv.draw_line(Vector2(x, r.position.y), Vector2(x, r.position.y + r.size.y * 0.45), Color(1, 1, 1, 0.65), 1.0)
-		x += step
+		x += rime_gap
 	_cv.draw_rect(r, Color(0.9, 0.98, 1.0, 0.85), false, 1.0)
 
 
@@ -6075,8 +6075,6 @@ func _dress_crests() -> void:
 		var art: Sprite2D = _crest_sprites[i]
 		if art == null:
 			continue
-		var theirs: Array = Maps.maps_of(str(Maps.KINGDOMS[i]["id"]))
-		var taken: bool = not theirs.is_empty() and furthest > int(theirs[-1])
 		var body: Color = art.get_meta("body", Color.WHITE)
 		# a recolour's shader paints over a tint, so a shadow goes without it;
 		# a ruler whose crown is taken keeps its colours (its crown above the

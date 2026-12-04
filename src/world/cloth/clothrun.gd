@@ -100,7 +100,7 @@ extends Node2D
 const Shot := preload("res://src/projectiles/turretprojectile.gd")
 const Sparkle := preload("res://src/characters/castsparkle.gd")
 const HealerRun := preload("res://src/world/healerrun/healerrun.gd")
-const Party := preload("res://src/world/cloth/clothparty.gd")
+const ClothParty := preload("res://src/world/cloth/clothparty.gd")
 
 const VIEW := Vector2(640, 360)
 const ORIGIN := Vector2(8, 30)
@@ -988,7 +988,7 @@ func _step_to(next: Vector2i) -> void:
 			_still = 0.0
 		grid[_i(next.x, next.y)] = LINE
 		line.append(next)
-		_tell(Party.ADD, next.x, next.y)
+		_tell(ClothParty.ADD, next.x, next.y)
 		cutter = next
 		_take_pickup_at(next)
 	elif s == OWN and cutting:
@@ -1013,7 +1013,7 @@ func _close() -> void:
 	_still = 0.0
 	_path = []
 	if party_on():
-		_tell(Party.CLOSE)
+		_tell(ClothParty.CLOSE)
 	if following():
 		_mark_edges()
 		_count()
@@ -1116,12 +1116,12 @@ func _announce_cut(turned: PackedInt32Array, closer: int) -> void:
 			length += 1
 		spans.append_array([row, first % COLS, length])
 		k += length
-	var per: int = floori(float(Party.BATCH_MOST - 5) / 3.0)
+	var per: int = floori(float(ClothParty.BATCH_MOST - 5) / 3.0)
 	var total: int = floori(float(spans.size()) / 3.0)
 	var done: int = 0
 	while done < total:
 		var take: int = mini(per, total - done)
-		_announce([Party.EV_CUT, closer, take] + spans.slice(done * 3, (done + take) * 3))
+		_announce([ClothParty.EV_CUT, closer, take] + spans.slice(done * 3, (done + take) * 3))
 		done += take
 
 
@@ -1134,7 +1134,7 @@ func _clear_round(said_code: int = 0) -> void:
 		best = maxi(best, round_now)
 		best_ever = maxi(best_ever, round_now)
 	if party_on() and not following():
-		_announce([Party.EV_CLEAR, round_now, said_code])
+		_announce([ClothParty.EV_CLEAR, round_now, said_code])
 	round_cleared.emit(round_now)
 
 
@@ -1171,7 +1171,7 @@ func lose_life() -> void:
 	fuse = -1.0
 	_still = 0.0
 	if party_on():
-		_tell(Party.DROP)
+		_tell(ClothParty.DROP)
 	cutter = cut_from if _in_board(cut_from) and grid[_i(cut_from.x, cut_from.y)] == OWN else _nearest_edge(cut_from)
 	cutter_px = px(cutter)
 	_jump = true
@@ -1386,7 +1386,7 @@ func _gnaw(f: Dictionary, at: Vector2i) -> void:
 		var cells: Array = []
 		for c in chewed:
 			cells.append_array([(c as Vector2i).x, (c as Vector2i).y])
-		_announce([Party.EV_OPEN, chewed.size()] + cells)
+		_announce([ClothParty.EV_OPEN, chewed.size()] + cells)
 
 
 func _near_a_shot(c: Vector2i) -> bool:
@@ -1410,7 +1410,7 @@ func _split(f: Dictionary) -> void:
 		_add_slime(str(f["kind"]), f["p"], dir.rotated(turn), "small", "")
 	said.emit("The splitter split in two!")
 	if party_on():
-		_announce([Party.EV_SAY, SAY_SPLIT])
+		_announce([ClothParty.EV_SAY, SAY_SPLIT])
 
 
 func _brood(f: Dictionary, delta: float) -> void:
@@ -1514,7 +1514,7 @@ func _land_effects(delta: float) -> void:
 						at = (f["p"] as Vector2) + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(4.0, 26.0)
 				flares.append({"at": at, "warn": FLARE_WARN, "flash": 0.0})
 				if party_on():
-					_announce([Party.EV_FLARE, roundi(at.x), roundi(at.y)])
+					_announce([ClothParty.EV_FLARE, roundi(at.x), roundi(at.y)])
 			for fl in flares.duplicate():
 				if float(fl["warn"]) > 0.0:
 					fl["warn"] = float(fl["warn"]) - delta
@@ -1544,7 +1544,7 @@ func _land_effects(delta: float) -> void:
 					_gust_seed = _rng.randi()
 					if party_on():
 						_gust_seed = _gust_seed % 1000000
-						_announce([Party.EV_GUST, way, _gust_seed])
+						_announce([ClothParty.EV_GUST, way, _gust_seed])
 		"fire":
 			if cutting and _still >= FUSE_AFTER and not line.is_empty():
 				fuse = maxf(fuse, 0.0) + FUSE_SPEED * delta
@@ -1591,7 +1591,7 @@ func _tick_pickups(delta: float) -> void:
 		if clear:
 			pickups.append({"kind": kind, "c": c, "left": PICKUP_SECONDS, "id": _next_pickup})
 			if party_on():
-				_announce([Party.EV_PICKUP, _next_pickup, PICKUPS.find(kind), c.x, c.y])
+				_announce([ClothParty.EV_PICKUP, _next_pickup, PICKUPS.find(kind), c.x, c.y])
 			_next_pickup += 1
 			return
 
@@ -1606,7 +1606,7 @@ func _take_pickup_at(c: Vector2i) -> void:
 				# The leader's to give: asked once.
 				if not bool(p.get("asked", false)):
 					p["asked"] = true
-					_tell(Party.TAKE, int(p.get("id", 0)))
+					_tell(ClothParty.TAKE, int(p.get("id", 0)))
 			else:
 				_pickup_gone(p, my_id())
 
@@ -1623,7 +1623,7 @@ func _pickup_gone(p: Dictionary, taker: int) -> void:
 	tells everybody (EV_GONE)."""
 	pickups.erase(p)
 	if not following():
-		_announce([Party.EV_GONE, int(p.get("id", 0)), taker])
+		_announce([ClothParty.EV_GONE, int(p.get("id", 0)), taker])
 	if taker == 0:
 		return
 	_motes(_burst_points(px(p["c"]), 10.0, 24))
@@ -2260,7 +2260,7 @@ func begin_party() -> void:
 		awaiting_round = true
 		return
 	var seed_now: int = _rng.randi_range(1, 2000000000)
-	_announce([Party.EV_ROUND, 1, seed_now, players])
+	_announce([ClothParty.EV_ROUND, 1, seed_now, players])
 	begin(1, seed_now)
 
 
@@ -2271,7 +2271,7 @@ func _next_round() -> void:
 		begin(round_now + 1)
 		return
 	var seed_now: int = _rng.randi_range(1, 2000000000)
-	_announce([Party.EV_ROUND, round_now + 1, seed_now, players])
+	_announce([ClothParty.EV_ROUND, round_now + 1, seed_now, players])
 	begin(round_now + 1, seed_now)
 
 
@@ -2281,7 +2281,7 @@ func _end_run() -> void:
 	if state == State.OVER:
 		return
 	if party_on() and not following():
-		_announce([Party.EV_OVER])
+		_announce([ClothParty.EV_OVER])
 	state = State.OVER
 	run_over.emit(round_now)
 
@@ -2290,7 +2290,7 @@ func presence_state() -> Dictionary:
 	"""What this player's presence says while the cloth is cut with the
 	party: where its shot rides (the others read it from these steps), and no
 	aim or health of the town's."""
-	return {"a": Party.AREA, "at": global_position + cutter_px, "m": "idledown", "aim": -1, "hp": -1}
+	return {"a": ClothParty.AREA, "at": global_position + cutter_px, "m": "idledown", "aim": -1, "hp": -1}
 
 
 func others_shots() -> Array:
@@ -2322,7 +2322,7 @@ func line_numbers() -> Array:
 func follow_line(numbers: Array) -> void:
 	"""(Following.) The leader's line: how many cut, her piece, the Slow -
 	and the run over, should its word of that be lost."""
-	if numbers.size() < Party.LINE_SIZE:
+	if numbers.size() < ClothParty.LINE_SIZE:
 		return
 	players = maxi(1, int(numbers[8]))
 	boss_share = float(numbers[6]) / 1000.0
@@ -2415,17 +2415,17 @@ func apply_event(_from_id: int, event: Array) -> void:
 	if event.is_empty():
 		return
 	match int(event[0]):
-		Party.EV_ROUND:
+		ClothParty.EV_ROUND:
 			if event.size() >= 4:
 				players = maxi(1, int(event[3]))
 				if party != null and is_instance_valid(party):
 					seat = int(party.call("seat"))
 				begin(int(event[1]), int(event[2]))
-		Party.EV_CUT:
+		ClothParty.EV_CUT:
 			_apply_cut(event)
-		Party.EV_OPEN:
+		ClothParty.EV_OPEN:
 			_apply_open(event)
-		Party.EV_CLEAR:
+		ClothParty.EV_CLEAR:
 			if state == State.PLAYING and not awaiting_round and event.size() >= 3 and int(event[1]) == round_now:
 				if int(event[2]) == SAY_SEALED:
 					var mother: Dictionary = _mother()
@@ -2434,27 +2434,27 @@ func apply_event(_from_id: int, event: Array) -> void:
 						_motes(_burst_points(mother["p"], 40.0, 120))
 					said.emit("The Plague Mother is sealed!")
 				_clear_round()
-		Party.EV_PICKUP:
+		ClothParty.EV_PICKUP:
 			if event.size() >= 5 and not awaiting_round:
 				pickups.append({"id": int(event[1]), "kind": str(PICKUPS[clampi(int(event[2]), 0, PICKUPS.size() - 1)]),
 					"c": Vector2i(int(event[3]), int(event[4])), "left": PICKUP_SECONDS})
-		Party.EV_GONE:
+		ClothParty.EV_GONE:
 			if event.size() >= 3:
 				for p in pickups:
 					if int(p.get("id", 0)) == int(event[1]):
 						_pickup_gone(p, int(event[2]))
 						break
-		Party.EV_FLARE:
+		ClothParty.EV_FLARE:
 			if event.size() >= 3:
 				flares.append({"at": Vector2(float(event[1]), float(event[2])), "warn": FLARE_WARN, "flash": 0.0})
-		Party.EV_GUST:
+		ClothParty.EV_GUST:
 			if event.size() >= 3:
 				gust_dir = Vector2.from_angle(float(int(event[1])) * PI / 4.0)
 				gust_warn = GUST_WARN
 				_gust_seed = int(event[2])
-		Party.EV_OVER:
+		ClothParty.EV_OVER:
 			_end_run()
-		Party.EV_SAY:
+		ClothParty.EV_SAY:
 			if event.size() >= 2 and int(event[1]) == SAY_SPLIT:
 				said.emit("The splitter split in two!")
 
@@ -2517,13 +2517,13 @@ func party_heard(from_id: int, kind: int, x: int, y: int) -> void:
 	"""Another game's own cut: a cell added, its cut lost or closed, a pickup
 	it crossed (the leader's to give)."""
 	match kind:
-		Party.ADD:
+		ClothParty.ADD:
 			other_cut(from_id, Vector2i(x, y))
-		Party.DROP:
+		ClothParty.DROP:
 			other_drop(from_id)
-		Party.CLOSE:
+		ClothParty.CLOSE:
 			other_close(from_id)
-		Party.TAKE:
+		ClothParty.TAKE:
 			if party_on() and not following():
 				for p in pickups:
 					if int(p.get("id", 0)) == x:
@@ -2615,7 +2615,7 @@ func take_over() -> void:
 	if awaiting_round:
 		awaiting_round = false
 		var seed_now: int = _rng.randi_range(1, 2000000000)
-		_announce([Party.EV_ROUND, round_now, seed_now, players])
+		_announce([ClothParty.EV_ROUND, round_now, seed_now, players])
 		begin(round_now, seed_now)
 
 

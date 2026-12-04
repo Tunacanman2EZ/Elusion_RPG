@@ -2633,3 +2633,178 @@ func _crowd_shove(inside: int) -> float:
 	holder.queue_free()
 	await get_tree().process_frame
 	return moved
+
+
+func _test_marbled_slimes() -> void:
+	section("MARBLED SLIMES (0.184.0): a merged slime keeps how many of each land are inside it, sheds them by share, and tells the shader its four biggest")
+	const SwarmScript := preload("res://src/world/endless/swarm.gd")
+	const E := Element.Type
+	var world := Node2D.new()
+	add_child(world)
+	var swarm: Node2D = SwarmScript.new()
+	swarm.set("arena", Rect2(0, 0, 1600, 1400))
+	world.add_child(swarm)
+	await get_tree().process_frame
+	swarm.set_process(false)
+	swarm.set_physics_process(false)
+	swarm.set("max_hp", 10.0)
+	swarm.set("merging", true)
+	swarm.call("spawn", 5, Vector2(-9999, -9999))
+	_land_slimes(swarm, [[0, E.FIRE, 40], [1, E.WATER, 41], [2, E.ICE, 19], [3, E.WATER, 5], [4, E.WATER, 6]])
+	swarm.call("merge_slimes", 0, 1)
+	var mixed: PackedByteArray = swarm.get("mixed")
+	check("fire 40 and water 41 merge into one marbled slime holding both",
+		mixed[1] == 1 and (swarm.call("mix_of", 1) as Dictionary) == {E.FIRE: 40, E.WATER: 41},
+		[mixed[1], swarm.call("mix_of", 1)])
+	check("  the shader is told fire then water, half each (sixteenths)",
+		_told(swarm, 1) == [[E.FIRE, 0, 8], [E.WATER, 8, 16]], _told(swarm, 1))
+	swarm.call("merge_slimes", 3, 4)
+	mixed = swarm.get("mixed")
+	check("two of one land stay one land: nothing marbled, the hue as before",
+		mixed[4] == 0 and (swarm.get("_mix_b") as PackedFloat32Array)[4] == 0.0
+		and (swarm.call("mix_of", 4) as Dictionary) == {E.WATER: 11}, [mixed[4], swarm.call("mix_of", 4)])
+	swarm.call("merge_slimes", 1, 2)
+	check("a third land merging in is added: ice 19, fire 40, water 41",
+		(swarm.call("mix_of", 1) as Dictionary) == {E.FIRE: 40, E.WATER: 41, E.ICE: 19}
+		and _told(swarm, 1) == [[E.ICE, 0, 3], [E.FIRE, 3, 9], [E.WATER, 9, 16]],
+		[swarm.call("mix_of", 1), _told(swarm, 1)])
+	# ---- what the shader is told, over many mixes ----
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 184
+	var bad: Array = []
+	for n in 400:
+		var counts := PackedInt32Array()
+		for k in SwarmScript.LANDS.size():
+			counts.append(rng.randi_range(0, 3) * rng.randi_range(0, 900) if rng.randf() < 0.7 else 0)
+		if n == 0:
+			counts = PackedInt32Array([1, 4999, 0, 0, 0, 0, 0])
+		var code: Vector2 = SwarmScript.encode_mix(counts)
+		var lands: Array = []
+		for k in counts.size():
+			if counts[k] > 0:
+				lands.append([counts[k], k])
+		lands.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0] or (p[0] == q[0] and p[1] < q[1]))
+		var want: Array = []
+		for entry in lands.slice(0, SwarmScript.MIX_SHOWN):
+			want.append(SwarmScript.LANDS[entry[1]])
+		var told: Array = SwarmScript.decode_mix(code.x, code.y)
+		var got: Array = told.map(func(r: Array) -> int: return r[0])
+		var whole: bool = code.x == roundf(code.x) and code.y == roundf(code.y) and code.x <= 2048.0 and code.y >= -2048.0
+		var even: bool = true
+		var from: int = 0
+		for r in told:
+			even = even and r[1] == from and r[2] > r[1]
+			from = r[2]
+		if lands.size() < 2:
+			if code != Vector2.ZERO:
+				bad.append([counts, code])
+		elif not whole or from != 16 or not even or got.size() != want.size() or not got.all(func(l: int) -> bool: return want.has(l)):
+			bad.append([counts, code, told])
+	check("400 mixes: the four biggest lands (ties to the first), every land at least a sixteenth, whole numbers a half float holds", bad.is_empty(), bad.slice(0, 3))
+	# ---- shedding ----
+	var unit: PackedFloat32Array = swarm.get("unit")
+	var hp: PackedFloat32Array = swarm.get("hp")
+	unit[1] = 10.0
+	hp[1] = 500.0
+	swarm.set("unit", unit)
+	swarm.set("hp", hp)
+	swarm.call("_shed", 1)
+	var kept: Dictionary = swarm.call("mix_of", 1)
+	var total: int = 0
+	for land in kept:
+		total += int(kept[land])
+	check("shedding half keeps half of each land: fire 20, water 20 or 21, ice 9 or 10, 50 in all",
+		total == 50 and int(kept.get(E.FIRE, 0)) == 20 and absi(int(kept.get(E.WATER, 0)) - 20) <= 1
+		and absi(int(kept.get(E.ICE, 0)) - 10) <= 1, kept)
+	var popped: Array = []
+	var st: PackedByteArray = swarm.get("state")
+	var elem: PackedByteArray = swarm.get("elem")
+	for i in int(swarm.get("_high")):
+		if st[i] == 2:
+			popped.append(elem[i])
+	check("  the slimes it throws off are the lands it lost", popped.size() == SwarmScript.SHED_POPS
+		and popped.all(func(l: int) -> bool: return [E.FIRE, E.WATER, E.ICE].has(l)) and popped.has(E.FIRE), popped)
+	swarm.call("clear")
+	swarm.call("spawn", 3, Vector2(-9999, -9999))
+	_land_slimes(swarm, [[0, E.FIRE, 1], [1, E.WATER, 19], [2, E.LIGHT, 1]])
+	swarm.call("merge_slimes", 0, 1)
+	unit = swarm.get("unit")
+	hp = swarm.get("hp")
+	unit[1] = 10.0
+	hp[1] = 50.0
+	swarm.set("unit", unit)
+	swarm.set("hp", hp)
+	swarm.call("_shed", 1)
+	mixed = swarm.get("mixed")
+	check("shed down to one land it is plain again, that land's colour",
+		mixed[1] == 0 and (swarm.get("elem") as PackedByteArray)[1] == E.WATER
+		and is_equal_approx((swarm.get("hue") as PackedFloat32Array)[1], Element.hue_for(E.WATER))
+		and (swarm.get("_mix_b") as PackedFloat32Array)[1] == 0.0, [mixed[1], swarm.call("mix_of", 1)])
+	# ---- the buffer ----
+	swarm.call("clear")
+	swarm.call("spawn", 4, Vector2(-9999, -9999))
+	_land_slimes(swarm, [[0, E.DARK, 3], [1, E.LIGHT, 3], [2, E.WIND, 1], [3, E.ICE, 1]])
+	swarm.call("merge_slimes", 0, 1)
+	var marbled: int = 0 if int((swarm.get("state") as PackedByteArray)[0]) == 1 else 1
+	_put_slimes(swarm, [marbled], Vector2(100, 400))
+	_put_slimes(swarm, [2], Vector2(300, 500))
+	_put_slimes(swarm, [3], Vector2(500, 500))
+	swarm.call("_write_buffer")
+	var one: Array = _drawn_as(swarm, 100.0)
+	var plain: Array = _drawn_as(swarm, 300.0)
+	check("the buffer: a marbled one's COLOR.b and CUSTOM.w are its two numbers, a plain one's 0 and its hue",
+		one == [(swarm.get("_mix_b") as PackedFloat32Array)[marbled], (swarm.get("_mix_w") as PackedFloat32Array)[marbled]]
+		and one[0] > 0.0 and plain[0] == 0.0 and is_equal_approx(plain[1], Element.hue_for(E.WIND)), [one, plain])
+	_put_slimes(swarm, [marbled], Vector2(700, 900))
+	_put_slimes(swarm, [2], Vector2(100, 400))
+	swarm.call("_write_buffer")
+	var moved: Array = _drawn_as(swarm, 100.0)
+	check("  the instance that drew it draws a plain one next: 0 again, not left over", moved[0] == 0.0 and is_equal_approx(moved[1], Element.hue_for(E.WIND)), moved)
+	swarm.call("clear")
+	swarm.call("spawn", 4, Vector2(-9999, -9999))
+	var reborn: bool = false
+	st = swarm.get("state")
+	for i in int(swarm.get("_high")):
+		if st[i] == 1 and (swarm.get("mixed") as PackedByteArray)[i] == 1:
+			reborn = true
+	check("a slime born where a marbled one died is plain", not reborn, swarm.get("mixed"))
+	var mat: ShaderMaterial = swarm.get("_material")
+	check("the shader holds each land's hue in LANDS' order",
+		mat != null and mat.get_shader_parameter("land_hues") == SwarmScript.land_hues()
+		and is_equal_approx(SwarmScript.land_hues()[SwarmScript.LANDS.find(E.FIRE)], Element.hue_for(E.FIRE)),
+		mat.get_shader_parameter("land_hues") if mat != null else null)
+	var touch_src: String = FileAccess.get_file_as_string("res://src/world/endless/swarm.gd")
+	check("only the look: the touch is still the stage's land", touch_src.contains("player.call(\"take_damage\", hit, element)"))
+	world.queue_free()
+	await get_tree().process_frame
+	print("  marbled slimes: done")
+
+
+func _land_slimes(swarm: Node2D, rows: Array) -> void:
+	"""(_test_marbled_slimes().) Each [slot, land, inside]: that land, that
+	many inside, one health each."""
+	var elem: PackedByteArray = swarm.get("elem")
+	var hue: PackedFloat32Array = swarm.get("hue")
+	for row in rows:
+		elem[int(row[0])] = int(row[1])
+		hue[int(row[0])] = Element.hue_for(int(row[1]))
+	swarm.set("elem", elem)
+	swarm.set("hue", hue)
+	for row in rows:
+		_make_big(swarm, int(row[0]), int(row[2]), 1.0)
+
+
+func _told(swarm: Node2D, i: int) -> Array:
+	"""(_test_marbled_slimes().) What slime `i`'s two numbers tell the shader."""
+	return (load("res://src/world/endless/swarm.gd") as GDScript).decode_mix(
+		(swarm.get("_mix_b") as PackedFloat32Array)[i], (swarm.get("_mix_w") as PackedFloat32Array)[i])
+
+
+func _drawn_as(swarm: Node2D, x: float) -> Array:
+	"""(_test_marbled_slimes().) [COLOR.b, CUSTOM.w] of the instance written
+	at `x`, from the swarm's buffer."""
+	var buf: PackedFloat32Array = swarm.get("_buffer")
+	for k in int(swarm.get("drawn")):
+		if is_equal_approx(buf[k * 16 + 3], x):
+			return [buf[k * 16 + 10], buf[k * 16 + 15]]
+	return []

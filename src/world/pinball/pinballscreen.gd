@@ -222,9 +222,9 @@ func _build_words() -> void:
 	leave_button.anchor_right = LEAVE_BOX.end.x / VIEW.x
 	leave_button.anchor_bottom = LEAVE_BOX.end.y / VIEW.y
 	for look in [["normal", 0.0], ["hover", 0.06], ["pressed", 0.1]]:
-		var style := _pill_style(Color(PILL.lightened(float(look[1])), 0.92))
-		style.border_color = Color(GOLD, 0.35)
-		leave_button.add_theme_stylebox_override(str(look[0]), style)
+		var look_style := _pill_style(Color(PILL.lightened(float(look[1])), 0.92))
+		look_style.border_color = Color(GOLD, 0.35)
+		leave_button.add_theme_stylebox_override(str(look[0]), look_style)
 	leave_button.add_theme_color_override("font_color", CREAM)
 	leave_button.add_theme_font_size_override("font_size", 15)
 	leave_button.pressed.connect(ask_to_leave)

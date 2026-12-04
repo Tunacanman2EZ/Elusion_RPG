@@ -93,7 +93,6 @@ const PATH := "res://src/projectiles/axebarrier.gd"
 const NODE_NAME := "axebarrier"
 const AXE_SCENE := "res://scene/projectiles/spinningaxe.tscn"
 const Targets := preload("res://src/shared/targets.gd")
-const RangeRing := preload("res://src/shared/rangering.gd")
 const AXES := 5
 const RADIUS := 46.0
 const TURN_SECONDS := 1.0

@@ -21,7 +21,6 @@ extends Node2D
 # No class_name: preload it by path.
 
 const Targets := preload("res://src/shared/targets.gd")
-const RangeRing := preload("res://src/shared/rangering.gd")
 const ChainLightning := preload("res://src/projectiles/chainlightning.gd")
 
 const SECONDS := 2.5

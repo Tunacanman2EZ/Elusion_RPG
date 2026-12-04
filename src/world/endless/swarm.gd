@@ -284,6 +284,21 @@ const MERGE_REST := 0.5
 # Merges found in one step at the most (pairs in a cell), and taken in by one
 # big slime in one step at the most (as many as its size).
 const MERGE_A_STEP := 64
+# MARBLED SLIMES (0.184.0). The owner, of the colours mock-up: marbled, "it
+# also declutters slimes". A merged slime keeps how many of each land are
+# inside it (`_mix`, LANDS a slime; `mixed` says whether it holds more than
+# one): merging adds the counts, shedding takes from each by its share
+# (_shed()). It is drawn in swirls of each land's colour, each the size of
+# its share (swarm.gdshader), the MIX_SHOWN (4) lands it holds most of. Only
+# the look: it bites as the stage's land, as before. What the shader is told
+# is _mix_b and _mix_w (encode_mix()), each a whole number a half float
+# holds exactly - the web build's renderer keeps a MultiMesh's colour and
+# custom data as halves.
+const LANDS := [Element.Type.DARK, Element.Type.LIGHT, Element.Type.ICE, Element.Type.WIND,
+	Element.Type.EARTH, Element.Type.FIRE, Element.Type.WATER]
+const MIX_SHOWN := 4
+# Shares are told in sixteenths.
+const MIX_PARTS := 16
 # SLIMES MEET (0.183.0). The owner: "slimes need to merge faster", "i find
 # that alot of them hop around and are unable to merge". Measured
 # (zz/gatherbench.gd, stage 8, alone): 865 of the 1,100 on the map were
@@ -530,6 +545,10 @@ var held := PackedInt32Array()      # slimes inside; 1 for a plain one
 var unit := PackedFloat32Array()    # one slime's full health, inside it
 var rest := PackedFloat32Array()    # it may merge again from this clock
 var size_x := PackedFloat32Array()  # its size, times a slime (MERGE_SIZES); 1 plain
+var mixed := PackedByteArray()      # MARBLED: 1 when it holds more than one land
+var _mix := PackedInt32Array()      # how many of each of LANDS inside, LANDS.size() a slime
+var _mix_b := PackedFloat32Array()  # what the shader is told: COLOR.b, 0 unmixed
+var _mix_w := PackedFloat32Array()  # and CUSTOM.w in place of the hue
 var _clock: float = 0.0
 var _m_stamp := PackedInt32Array()  # a cell's step number, when it has an owner
 var _m_owner := PackedInt32Array()  # the first rested slime in the cell this step
@@ -600,6 +619,10 @@ func _init() -> void:
 	unit.resize(MOST)
 	rest.resize(MOST)
 	size_x.resize(MOST)
+	mixed.resize(MOST)
+	_mix.resize(MOST * LANDS.size())
+	_mix_b.resize(MOST)
+	_mix_w.resize(MOST)
 	_buffer = still_parts(MOST)
 
 
@@ -682,6 +705,7 @@ func _make_mesh(mesh_name: String) -> MultiMeshInstance2D:
 	if _material == null:
 		_material = ShaderMaterial.new()
 		_material.shader = SHADER
+		_material.set_shader_parameter("land_hues", land_hues())
 	var made := MultiMeshInstance2D.new()
 	made.name = mesh_name
 	made.multimesh = multi
@@ -858,6 +882,8 @@ func _place(i: int, spot: Vector2, sway: float, number: int, health: float, land
 	unit[i] = health
 	rest[i] = _clock + MERGE_FIRST
 	size_x[i] = 1.0
+	mixed[i] = 0
+	_mix_b[i] = 0.0
 	if not _tide_rects.is_empty():
 		_float_up(i)
 	if not _lava_rooms.is_empty():
@@ -956,6 +982,7 @@ func _shed(i: int) -> void:
 	var lost: int = held[i] - left
 	if lost <= 0:
 		return
+	var pops_of: PackedInt32Array = _mix_out(i, left) if mixed[i] == 1 else PackedInt32Array()
 	held[i] = left
 	slain += lost
 	size_x[i] = size_for(left)
@@ -967,8 +994,11 @@ func _shed(i: int) -> void:
 		var j: int = slots[0]
 		var way: float = _rng.randf() * TAU
 		var spot := Vector2(px[i] + cos(way) * reach, py[i] + sin(way) * reach * 0.6)
-		_place(j, spot.clamp(arena.position, arena.end), _rng.randf(), gen[i], unit[i], elem[i])
-		hue[j] = hue[i]
+		# A marbled one's pops are the lands it lost, most lost first.
+		var pop_land: int = elem[i] if pops_of.is_empty() else pops_of[n % pops_of.size()]
+		_place(j, spot.clamp(arena.position, arena.end), _rng.randf(), gen[i], unit[i], pop_land)
+		if pops_of.is_empty():
+			hue[j] = hue[i]
 		state[j] = 2
 		timer[j] = 0.0
 		alive -= 1
@@ -1437,6 +1467,7 @@ func merge_slimes(a: int, b: int) -> bool:
 	var ca: int = held[a]
 	var cb: int = held[b]
 	var size_was: float = size_x[a]
+	_mix_in(a, b)
 	unit[a] = (unit[a] * float(ca) + unit[b] * float(cb)) / float(ca + cb)
 	held[a] = ca + cb
 	hp[a] += hp[b]
@@ -1450,6 +1481,191 @@ func merge_slimes(a: int, b: int) -> bool:
 	_free.append(b)
 	alive -= 1
 	return true
+
+
+static func land_index(land: int) -> int:
+	"""Where `land` is in LANDS; -1 for an element that is no land."""
+	return LANDS.find(land)
+
+
+static func land_hues() -> PackedFloat32Array:
+	"""Each of LANDS' hue, 0-1, for the shader's `land_hues`."""
+	var out := PackedFloat32Array()
+	for land in LANDS:
+		out.append(Element.hue_for(land))
+	return out
+
+
+func mix_of(i: int) -> Dictionary:
+	"""MARBLED: what slime `i` is made of, {land: how many}."""
+	var out := {}
+	if mixed[i] != 1:
+		out[elem[i]] = held[i]
+		return out
+	var base: int = i * LANDS.size()
+	for k in LANDS.size():
+		if _mix[base + k] > 0:
+			out[LANDS[k]] = _mix[base + k]
+	return out
+
+
+func _mix_in(a: int, b: int) -> void:
+	"""MARBLED: `b`'s lands into `a`'s counts as they merge. Two of one land
+	stay one land (nothing kept); an element that is no land is left as it
+	was, `a`'s colour (as before 0.184.0)."""
+	if mixed[a] != 1 and mixed[b] != 1 and elem[a] == elem[b]:
+		return
+	var ka: int = land_index(elem[a])
+	var kb: int = land_index(elem[b])
+	if (mixed[a] != 1 and ka < 0) or (mixed[b] != 1 and kb < 0):
+		return
+	var n: int = LANDS.size()
+	var base: int = a * n
+	if mixed[a] != 1:
+		for k in n:
+			_mix[base + k] = 0
+		_mix[base + ka] = held[a]
+		mixed[a] = 1
+	if mixed[b] == 1:
+		var from: int = b * n
+		for k in n:
+			_mix[base + k] += _mix[from + k]
+	else:
+		_mix[base + kb] += held[b]
+	mixed[b] = 0
+	_mix_b[b] = 0.0
+	_encode(a)
+
+
+func _mix_out(i: int, left: int) -> PackedInt32Array:
+	"""MARBLED: slime `i` keeps `left` of what it holds, each land keeping
+	its share (the largest parts left over made whole first). Returns the
+	lands it lost, most lost first, for the pops. With one land left it is
+	plain again, that land's colour."""
+	var n: int = LANDS.size()
+	var base: int = i * n
+	var was: int = 0
+	for k in n:
+		was += _mix[base + k]
+	if was <= 0:
+		mixed[i] = 0
+		_mix_b[i] = 0.0
+		return PackedInt32Array()
+	var kept := PackedInt32Array()
+	kept.resize(n)
+	var given: int = 0
+	var parts: Array = []
+	for k in n:
+		var exact: float = float(_mix[base + k]) * float(left) / float(was)
+		kept[k] = int(floor(exact))
+		given += kept[k]
+		parts.append([exact - floor(exact), k])
+	parts.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0])
+	var at: int = 0
+	while given < left and at < parts.size():
+		kept[parts[at][1]] += 1
+		given += 1
+		at += 1
+	var lost: Array = []
+	var lands_left: int = 0
+	var last: int = 0
+	for k in n:
+		var gone: int = _mix[base + k] - kept[k]
+		if gone > 0:
+			lost.append([gone, k])
+		_mix[base + k] = kept[k]
+		if kept[k] > 0:
+			lands_left += 1
+			last = k
+	lost.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0])
+	var out := PackedInt32Array()
+	for entry in lost:
+		out.append(LANDS[entry[1]])
+	if lands_left <= 1:
+		mixed[i] = 0
+		_mix_b[i] = 0.0
+		elem[i] = LANDS[last]
+		hue[i] = Element.hue_for(LANDS[last])
+	else:
+		_encode(i)
+	return out
+
+
+func _encode(i: int) -> void:
+	var counts := PackedInt32Array()
+	var base: int = i * LANDS.size()
+	for k in LANDS.size():
+		counts.append(_mix[base + k])
+	var code: Vector2 = encode_mix(counts)
+	_mix_b[i] = code.x
+	_mix_w[i] = code.y
+
+
+static func encode_mix(counts: PackedInt32Array) -> Vector2:
+	"""MARBLED: how many of each of LANDS are inside, as the two numbers the
+	shader is told. The MIX_SHOWN lands with the most (ties to the first),
+	each a share of MIX_PARTS (at least one). x (COLOR.b): 1 + which lands
+	(a bit each, LANDS' order) x 16 + the first cut; y (CUSTOM.w): -(1 +
+	the second cut x 16 + the third). A cut is where the next land starts,
+	in sixteenths, in LANDS' order. 0, 0 for one land or none. Every number
+	is whole and under 2,049, which a half float holds exactly."""
+	var top: Array = []
+	for k in counts.size():
+		if counts[k] > 0:
+			top.append([counts[k], k])
+	top.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0] or (p[0] == q[0] and p[1] < q[1]))
+	if top.size() > MIX_SHOWN:
+		top.resize(MIX_SHOWN)
+	if top.size() < 2:
+		return Vector2.ZERO
+	var mask: int = 0
+	var total: int = 0
+	for entry in top:
+		mask |= 1 << int(entry[1])
+		total += int(entry[0])
+	var cuts := PackedInt32Array()
+	var sum: int = 0
+	var shown: int = 0
+	for k in counts.size():
+		if mask & (1 << k) == 0:
+			continue
+		shown += 1
+		if shown == top.size():
+			break
+		sum += counts[k]
+		var cut: int = roundi(float(sum) * MIX_PARTS / float(total))
+		var low: int = (cuts[cuts.size() - 1] if not cuts.is_empty() else 0) + 1
+		var high: int = MIX_PARTS - (top.size() - shown)
+		cuts.append(clampi(cut, low, high))
+	while cuts.size() < 3:
+		cuts.append(0)
+	return Vector2(float(1 + mask * 16 + cuts[0]), -float(1 + cuts[1] * 16 + cuts[2]))
+
+
+static func decode_mix(b: float, w: float) -> Array:
+	"""What the shader reads from encode_mix()'s two numbers, for the suite:
+	[[land, from sixteenth, to sixteenth], ...] in LANDS' order."""
+	var out: Array = []
+	if b < 0.5:
+		return out
+	var code: int = roundi(b) - 1
+	var mask: int = code >> 4
+	var rest_code: int = roundi(-w) - 1
+	var cuts := [code & 15, rest_code >> 4, rest_code & 15]
+	var from: int = 0
+	var shown: int = 0
+	var count: int = 0
+	for k in LANDS.size():
+		if mask & (1 << k) != 0:
+			count += 1
+	for k in LANDS.size():
+		if mask & (1 << k) == 0:
+			continue
+		var to: int = MIX_PARTS if shown == count - 1 else int(cuts[shown])
+		out.append([LANDS[k], from, to])
+		from = to
+		shown += 1
+	return out
 
 
 func _move_some(count: int) -> void:
@@ -1816,7 +2032,11 @@ func _write_buffer() -> void:
 			buf[at + 12] = bx[i] - x
 			buf[at + 13] = by[i] - y
 		buf[at + 14] = float(facing[i]) + phase[i] * 0.99
-		buf[at + 15] = hue[i]
+		# MARBLED: COLOR.b says which lands and the first cut, CUSTOM.w the
+		# rest in place of the hue; 0 and the hue for one land.
+		var mb: float = _mix_b[i]
+		buf[at + 10] = mb
+		buf[at + 15] = hue[i] if mb == 0.0 else _mix_w[i]
 		at += 16
 		written += 1
 	if to_front:
