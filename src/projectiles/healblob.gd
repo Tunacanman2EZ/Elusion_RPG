@@ -14,6 +14,9 @@
 # every game heals its own player and draws everyone else's. A blob whose
 # player is gone, or that has not arrived in LIFE seconds, fades where it is;
 # one with no player at all (nobody outside the ring) lifts off and fades.
+#
+# GOLD (0.180.0): a Gold Staff's doubled aura sends gold ones
+# (BladeOrb.texture_for(GOLD), the doubled orb's gold), each carrying twice.
 class_name HealBlob
 extends Node2D
 
@@ -30,19 +33,23 @@ const AIM_ABOVE_FEET := Vector2(0.0, -14.0)
 var target: Node2D = null
 var heals: bool = false
 var amount: int = 0
+var gold: bool = false
 var arrived: bool = false
 var age: float = 0.0
 
 var _done: bool = false
 
 
-static func send(parent: Node, from: Vector2, to: Node2D, heal_amount: int, does_heal: bool) -> HealBlob:
-	"""A blob from `from` (in the world) to `to`. Frees itself."""
+static func send(parent: Node, from: Vector2, to: Node2D, heal_amount: int, does_heal: bool,
+		is_gold: bool = false) -> HealBlob:
+	"""A blob from `from` (in the world) to `to` - gold from a doubled aura.
+	Frees itself."""
 	var blob := HealBlob.new()
 	blob.name = "healblob"
 	blob.target = to
 	blob.amount = heal_amount
 	blob.heals = does_heal
+	blob.gold = is_gold
 	parent.add_child(blob)
 	blob.global_position = from
 	blob.reset_physics_interpolation()
@@ -60,7 +67,7 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var picture := Sprite2D.new()
 	picture.name = "picture"
-	picture.texture = BladeOrb.texture_for(BladeOrb.HEAL)
+	picture.texture = BladeOrb.texture_for(BladeOrb.GOLD if gold else BladeOrb.HEAL)
 	picture.material = BladeOrb.unshaded_material()
 	add_child(picture)
 

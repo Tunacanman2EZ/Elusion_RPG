@@ -16193,6 +16193,85 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The crowd waiting shows nothing (0.180.0)
+
+The owner: "when i spawn enemies from gm panel they all have health bars
+etc", and "the goal is optmize if i add enemies into an area there should be
+[no] change in the way monsters function everything is made for cost so a
+lot can happen at once". A GM spawn notices from 900 px, so every one is
+after him at once; only `FIGHT_SEATS` (64) fight and the rest wait their turn
+(WAITERS WALK IN, 0.179.0) - and every waiter wore a full health bar, a red
+aim ring and a dashed detection circle.
+
+- **A waiter at full health shows no bar** (baseenemy.gd
+  `_paint_bar_shown()`: `hp < max_hp or (engaged and not waiting_turn)`),
+  and **no waiter shows either ring** (threatring.gd `refresh()`).
+- **`waiting_turn` is a setter now** (THE CROWD WAITING SHOWS NOTHING): it
+  repaints the bar and has the ring look again the tick it changes, so a seat
+  or a wound brings them back at once.
+- **Only what is drawn changes**; the brains are as they were. Normal play
+  never has more than 64 after one player, so only GM spawns and the stress
+  test look different.
+- **Measured** (zz/waitbench.gd under xvfb, software drawing, the Testing
+  Ground, 450 poison slimes spawned round a god-mode warrior holding attack -
+  814 after their splits, 64 fighting): bars shown 814 -> 78 (the fighters
+  and the hurt), rings 814 -> 65; draw calls 1,517 -> 742 median (p95 1,851
+  -> 1,070); the frame 467 -> 308 ms median in software drawing; physics
+  unchanged (13.6 -> 13.5 ms). Pictured in waiters_before_after.png.
+
+`_test_the_waiting_crowd_shows_nothing()` (testrunner_14).
+
+### Infinite mana: the switch in the GM panel (the same 0.180.0)
+
+The owner: "i also need a infinite mana option in my gm panel". `%manabutton`
+("Infinite mana", "Mana never runs out.") in the Testing tab's switch grid,
+the last cell; `GameState.infinite_mana`, transient as `god_mode` is, on the
+ACTIVE strip as "Mana".
+
+- **Player's `mana` is a setter**: while the switch is on, with the rank
+  (`Api.GOD_MODE_MIN_ROLE`) asked every write, any write is `max_mana`. So
+  every class's every cost - spells, the aura, the axe barrier, Dynamite, the
+  tank's drain - is put straight back where it is spent, and a cost check
+  later in the same tick still passes. No spender was touched.
+- **Cooldowns still hold.** Mana is the client's alone (the server keeps
+  none), so nothing changes on the server.
+
+`_test_infinite_mana()` (testrunner_14).
+
+### The Gold Staff's rolls: the healer's aura (the same 0.180.0)
+
+The owner: "healers staff 10% chance for double heal 1% chance to heal every
+allie in the party". The Gold Staff's beam heals nothing, so the rolls are on
+the aura (right-click), with the staff in hand (healer.gd `aura_rolls()`):
+
+- **`GOLD_DOUBLE_CHANCE` (1 in 10): doubled.** The ring's ticks and the blobs
+  heal twice the share (`HealAura.DOUBLED`; `heal_each(max_hp, scale)`), and it
+  comes down gold - his art through `gold_material()` (a shader: green to gold,
+  as the doubled orb is gold), the glow, the light, the sparkles and the blobs gold.
+- **`GOLD_PARTY_CHANCE` (1 in 100): the whole party.** As it lands it also
+  comes down on every party member this game draws, however far
+  (`reach_the_party()`): a copy at each one's feet that follows them
+  (`for_only`), heals only them and only in their own game, sends no blobs and
+  burns nothing. Not on anybody the ring or its blobs already reach, so each is
+  healed the share once. A picture's party roll reaches you only when its
+  healer is in your party (`reaches_my_party()`, `Party.is_member()`). Same
+  area only: a member in another area is in no room the aura reaches.
+- **The GM panel's Roll 10% and Roll 1%** make them every aura
+  (`common_forced()`, `rare_forced()`).
+- **On the wire**: the "heal" picture's flags, `HealAura.ROLL_DOUBLE` (16,
+  `RemoteAttacks.FLAG_DOUBLE`) and `ROLL_PARTY` (1, `RemoteAttacks.FLAG_PARTY` -
+  each kind reads its own flags, so it shares the meteor pull's bit).
+- **The server writes the heals down** (presence.py THE GOLD STAFF'S ROLLS):
+  a doubled aura owes twice the share, a party one owes the share to every
+  member of the healer's party in the room too - only for a healer whose
+  ticket's gear holds a Gold Staff she may wear (`holds_heal_rolls()`). Any
+  other healer's flags grant a plain aura, so a modified game's heal is
+  clamped. A server without this grants the rolls' extra nothing and the
+  healing check takes it back: **server first.**
+
+`_test_the_gold_staff_rolls()` (testrunner_14); the API's test_presence.py
+P-10.
+
 ### The axe barrier: the warrior's right-click (the same 0.179.0)
 
 The owner, 4 Dec: "lets add warriors right click attack i want 5 mythic axes
@@ -16246,6 +16325,48 @@ attack; the healer's aura is the only right-click).
   barrier: one check of 85-94 monsters is 0.04-0.14 ms, every third tick. It
   asks the physics once a check (one shape query, `_enemies_touching()`)
   instead of keeping an Area2D, which the physics updates every tick.
+
+- **Each axe its whirlwind (0.180.0)** - the owner, with a picture of a
+  bloody thrown axe: "each axe on right click for warrior needs this circle
+  around the axes and speed up the spin around the character for when 1%
+  happens", and "all of them get white and [then] red on 1%". Round every
+  axe the thrown axe's wind at the top of its spin: two rings of
+  `WHIRL_ARCS` streaks, `WHIRL_RADIUS` (the thrown axe's `HIT_RADIUS`) and
+  `WHIRL_INNER` of it, white, red on a bloody one. Drawn by the bolts' node
+  in the same pass (`_draw_whirls()`), each ring's streaks made once
+  (`whirl_shape()`) and turned into place with `draw_set_transform()`:
+  0.009 ms a frame in the container, where an arc a streak was 0.068
+  (zz/whirlbench.gd).
+- **The 1% turns twice as fast** (`BLOODY_TURN`, `turn_seconds()`,
+  `cut_gap()` with it): 10 cuts a second on one monster, 2.5 swings - under
+  a third of the Double Axe's server bound (8.5), so the books need nothing.
+  Frames unchanged with the rolls forced (zz/barrierbench.gd --rolled: 8.7
+  and 7.9 ms median before, 8.7 and 7.2 after; the extra physics is the
+  extra cuts). **An axe cuts what it came past since the last check**
+  (`_swept()`, `_turn_checked`), not only what it is on now, so no turn is
+  too fast to skip a monster between two checks.
+- **One cut a crossing** (the same 0.180.0) - the owner: "verify that
+  sweeping between the axe's previous and current angle still respects
+  per-monster hit cooldowns so a single monster sitting near the edge of
+  the orbit doesn't get double-counted". 0.179.0's cooldown in time
+  (`CUT_GAP`) never cut twice, but on the bloody turn it held one pass in
+  five back. Now every crossing (an axe over a monster's angle) has a number
+  in `_spun` (the turn, unwrapped); each monster keeps, per axe, the crossing
+  that axe last cut it on (`_last_cut`), and that axe cuts it again only
+  `LAP_APART` (half a turn) later. Per axe, not per monster: one number a
+  monster let a moving monster's crossing creep on. `_barrier_sim()` runs
+  real clocks (20/60/144 fps, 80 ticks) and matches every cut to a real
+  crossing worked out from the geometry: 0 doubled, 0 missed of about 13,000;
+  `_barrier_movers()` holds orbiting monsters to their true crossings (plain
+  3.4 cuts a second orbiting with the turn, 6.6 against; the old cooldown
+  flattened both to 5). The most on one monster, however it moves, is
+  `AXES` a half turn: 20 cuts a second bloody, 5 swings - still under the
+  server's 8.5.
+- **The 1%'s gleam** (the owner: "adding a faint red gleam ... will make the
+  double-speed rotation feel even faster"): a faint red halo behind each axe
+  (the barrier's own `_draw()`, under its axes, unshaded), and the axes spin
+  on themselves twice as fast. The blades stay white, so their reach still
+  reads. Not flecks trailing behind: the warrior has no trails.
 
 `_test_the_axe_barrier()` (testrunner_14); the API's test_presence.py checks
 "ring".

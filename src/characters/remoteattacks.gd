@@ -45,6 +45,10 @@ const FLAG_DOUBLE := 16   # a healer's orb that doubled - gold (healer.gd, THE D
 const FLAG_FINISHER := 32 # a warrior's third-swing wave - gold and bigger (warrior.gd, THE FINISHER)
 const FLAG_SWORD_FAN := 64 # a warrior's swing that flung its crypt orbs (warrior.gd, THE SWORD FAN, 0.39.0)
 const FLAG_CRITICAL := 128 # a mage's critical spike - it shatters wider (mage.gd, THE CRITICAL SPIKE, 0.71.0)
+# On a heal (0.180.0, healaura.gd THE GOLD STAFF'S ROLLS) FLAG_DOUBLE is a
+# doubled aura, gold, and this one an aura that came down on the whole party.
+# Each kind reads its own flags, so it shares the meteor's pull's bit.
+const FLAG_PARTY := 1
 # The scenes warrior.gd, mage.gd and tank.gd preload. Loaded when first needed
 # rather than preloaded: the projectile scripts call go_quiet() below, and a
 # preload here would make each scene part of the script that loads it.
@@ -127,7 +131,7 @@ static func fire(body: Node2D, attack: Array) -> Array:
 		"orb":
 			made = _orb(body, origin, target, flags)
 		"heal":
-			made = _heal(body, target)
+			made = _heal(body, target, flags)
 		"laser":
 			made = _laser(body, origin, target)
 		"ring":
@@ -302,11 +306,14 @@ static func _orb(body: Node2D, origin: Vector2, target: Vector2, flags: int = 0)
 	return orb
 
 
-static func _heal(body: Node2D, target: Vector2) -> Node:
+static func _heal(body: Node2D, target: Vector2, flags: int = 0) -> Node:
 	# A healer's aura (0.40.0): a picture - it burns nothing - but it heals
 	# this game's own player if they stand in it, as the healer's own heals the
 	# healer (healaura.gd). On the floor, so in the area, not the projectiles.
-	var aura: HealAura = HealAura.drop(_parent(body, false), target, 0, true)
+	# With the Gold Staff's rolls (0.180.0): doubled, gold; and the party.
+	var rolls: int = (HealAura.ROLL_DOUBLE if flags & FLAG_DOUBLE != 0 else 0) \
+		| (HealAura.ROLL_PARTY if flags & FLAG_PARTY != 0 else 0)
+	var aura: HealAura = HealAura.drop(_parent(body, false), target, 0, true, rolls, body)
 	if not shown():
 		aura.unseen = true
 	return aura

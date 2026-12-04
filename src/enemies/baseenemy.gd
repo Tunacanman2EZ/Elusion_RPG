@@ -1481,7 +1481,23 @@ static var _seats: Dictionary = {}
 var _seat_target: int = 0
 var _seat_due_tick: int = 0
 var _seat_now: bool = false
-var waiting_turn: bool = false
+# THE CROWD WAITING SHOWS NOTHING (0.180.0). The owner, of the GM panel's
+# Spawn: "when i spawn enemies from gm panel they all have health bars etc"
+# - every spawn notices from 900 px, so every one is after him at once, and
+# only 64 fight; the hundreds waiting behind them each wore a full bar, an
+# aim ring and a detection circle. "the goal is optmize ... everything is
+# made for cost so a lot can happen at once". A waiter at full health shows
+# no bar (_paint_bar_shown()), and no waiter shows its rings
+# (threatring.gd refresh()); a seat or a wound brings them back that tick,
+# through this setter. Nothing it does changes - only what is drawn.
+var waiting_turn: bool = false:
+	set(value):
+		if value == waiting_turn:
+			return
+		waiting_turn = value
+		_paint_bar_shown()
+		if _threat_ring != null:
+			_threat_ring.look_now()
 # A waiter's step a tick toward its place (WAITERS WALK IN); zero standing.
 var _wait_step := Vector2.ZERO
 
@@ -2196,7 +2212,8 @@ func _paint_bar_shown() -> void:
 	var bar: CanvasItem = get_node_or_null("healthbar") as CanvasItem
 	if bar == null:
 		return
-	var shown: bool = (hp < max_hp or engaged) and not LagTests.hide_health
+	# A WAITER AT FULL HEALTH SHOWS NO BAR (THE CROWD WAITING SHOWS NOTHING).
+	var shown: bool = (hp < max_hp or (engaged and not waiting_turn)) and not LagTests.hide_health
 	var numbered: bool = shown and (hp < max_hp or numbers_always())
 	if numbered and not _readout_built:
 		_ask_for_readout()

@@ -4750,7 +4750,7 @@ func _test_the_healer_aura() -> void:
 	check("  the right button read every frame - a click no window took - and the area told (\"heal\")",
 		_func_body(healer_src, "func _physics_process(").contains("_aura_click(delta, right_click_held() or touched,")
 		and _func_body(healer_src, "func _physics_process(").contains("if touched else aim_point())")
-		and _func_body(healer_src, "func drop_aura(").contains("Presence.tell_attack(\"heal\", global_position, at)"))
+		and _func_body(healer_src, "func drop_aura(").contains("Presence.tell_attack(\"heal\", global_position, at"))
 
 	# ---- every class attacks on the left button --------------------------------------------------
 	# The owner: "change all attacks to left click".

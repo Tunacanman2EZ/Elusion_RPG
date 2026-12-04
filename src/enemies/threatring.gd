@@ -195,6 +195,12 @@ func refresh() -> void:
 		if monster.net_mirror:
 			monster.keep_after(apart)
 		after_someone = monster.engaged and apart <= monster.leash_range
+	# A MONSTER WAITING ITS TURN (BaseEnemy, THE CROWD WAITING SHOWS NOTHING,
+	# 0.180.0) shows neither ring: hundreds of them stand behind a big fight.
+	# Its setter looks again the tick it takes a seat.
+	if monster.waiting_turn:
+		after_someone = false
+		awake = false
 	_sense(awake, after_someone)
 	# AIM RINGS SWITCHED OFF in Options (0.31.0) hide this one too; it is the
 	# monster's aim ring.

@@ -160,7 +160,13 @@ var max_hp: int = 20
 var hp: int = 20
 
 var max_mana: int = 0
-var mana: int = 0
+# INFINITE MANA (0.180.0, GameState.infinite_mana): while the owner's switch
+# is on, any write is full - a spend is undone where it happens, so a cost
+# check later the same tick still passes. Rank asked every write.
+var mana: int = 0:
+	set(value):
+		mana = max_mana if GameState.infinite_mana and Api.role_at_least(Api.GOD_MODE_MIN_ROLE) \
+			else value
 
 var max_stamina: int = 100
 var stamina: int = 100

@@ -68,6 +68,25 @@
 #                  lights with `visible`
 #   the sparkles   white and green pixels streaming down the shaft and the
 #                  pillar while it falls, gone with it as it lands
+#
+# THE GOLD STAFF'S ROLLS (0.180.0). The owner: "healers staff 10% chance for
+# double heal 1% chance to heal every allie in the party". A healer holding
+# the Gold Staff rolls each aura (healer.gd drop_aura()); the rolls ride the
+# picture as its flags (ROLL_DOUBLE, ROLL_PARTY - RemoteAttacks.FLAG_DOUBLE
+# and FLAG_PARTY), so every game draws and heals the same:
+#   doubled        the ring's ticks and the blobs heal twice the share
+#                  (DOUBLED), and it comes down gold: his art through
+#                  gold_material() (green to gold, as the doubled orb is
+#                  gold), the glow, the light, the sparkles and the blobs
+#                  gold too
+#   party          as it lands it also comes down on every member of the
+#                  healer's party this game draws, wherever they stand
+#                  (reach_the_party()) - a copy at each one's feet that
+#                  follows them (`for_only`), heals only them and only in
+#                  their own game, sends no blobs and burns nothing. Not on
+#                  anybody the ring or its blobs already reach; so each is
+#                  healed the share once, as the server writes it down
+#                  (presence.py, THE GOLD STAFF'S ROLLS).
 class_name HealAura
 extends Node2D
 
@@ -128,9 +147,32 @@ const LIGHT_TEXTURE := preload("res://scene/crypt/lightgradient.tres")
 # The light is out by this frame.
 const LIGHT_OUT_ON := 16
 const SPARKLES := 28
+# THE GOLD STAFF'S ROLLS - see the header. The flags are RemoteAttacks'.
+const ROLL_DOUBLE := 16
+const ROLL_PARTY := 1
+const DOUBLED := 2
+const GOLD_GLOW := Color(1.0, 0.8, 0.3)
+const GOLD_LIGHT := Color(1.0, 0.78, 0.35)
+# His green to gold: red from green, green a share of it, a little blue.
+const GOLD_SHADER := """shader_type canvas_item;
+render_mode unshaded;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV) * COLOR;
+	COLOR = vec4(c.g, c.g * 0.78, c.b * 0.25, c.a);
+}
+"""
 
 # Each monster inside takes this much a tick; 0 for none (a picture).
 var damage: int = 0
+# THE GOLD STAFF'S ROLLS: twice the heal, gold; and the whole party.
+var doubled: bool = false
+var party: bool = false
+# Who dropped it: this game's player, or the picture of them (the party roll
+# asks whose party it is).
+var caster: Node2D = null
+# A party copy: the one member it came down on, followed and healed alone.
+var for_only: Node2D = null
+var party_copies: Array[HealAura] = []
 var element: int = Element.Type.NONE
 var cosmetic: bool = false
 # Who the heal is for: this game's own player - or, for the tests, whoever
@@ -176,14 +218,21 @@ static var _frames: SpriteFrames = null
 static var _shaft: ImageTexture = null
 static var _beam_glow: ImageTexture = null
 static var _ring_glow: ImageTexture = null
+static var _gold: ShaderMaterial = null
 
 
-static func drop(parent: Node, at: Vector2, tick_damage: int = 0, is_cosmetic: bool = false) -> HealAura:
-	"""An aura with its ring's middle at `at` (in the world). Frees itself."""
+static func drop(parent: Node, at: Vector2, tick_damage: int = 0, is_cosmetic: bool = false,
+		rolls: int = 0, by: Node2D = null) -> HealAura:
+	"""An aura with its ring's middle at `at` (in the world), with the Gold
+	Staff's `rolls` (ROLL_DOUBLE, ROLL_PARTY) and who dropped it. Frees
+	itself."""
 	var aura := HealAura.new()
 	aura.name = "healaura"
 	aura.damage = 0 if is_cosmetic else maxi(tick_damage, 0)
 	aura.cosmetic = is_cosmetic
+	aura.doubled = rolls & ROLL_DOUBLE != 0
+	aura.party = rolls & ROLL_PARTY != 0
+	aura.caster = by
 	parent.add_child(aura)
 	aura.global_position = at
 	aura.reset_physics_interpolation()
@@ -209,9 +258,28 @@ static func sprite_frames() -> SpriteFrames:
 	return frames
 
 
-static func heal_each(max_hp: int) -> int:
-	"""One tick's heal for a maximum of `max_hp`."""
-	return maxi(1, ceili(float(max_hp) * HEAL_SHARE / float(TICK_FRAMES.size())))
+static func heal_each(max_hp: int, scale: int = 1) -> int:
+	"""One tick's heal for a maximum of `max_hp` - `scale` times the share
+	for a doubled aura."""
+	return maxi(1, ceili(float(max_hp) * HEAL_SHARE * float(scale) / float(TICK_FRAMES.size())))
+
+
+func heal_scale() -> int:
+	return DOUBLED if doubled else 1
+
+
+static func gold_material() -> ShaderMaterial:
+	"""THE GOLD STAFF'S DOUBLE: his art drawn gold, unshaded - made once."""
+	if _gold == null:
+		var shader := Shader.new()
+		shader.code = GOLD_SHADER
+		_gold = ShaderMaterial.new()
+		_gold.shader = shader
+	return _gold
+
+
+func glow_colour() -> Color:
+	return GOLD_GLOW if doubled else GLOW_COLOUR
 
 
 func _ready() -> void:
@@ -225,12 +293,23 @@ func _ready() -> void:
 	_picture.offset = -RING_FROM_MIDDLE
 	var unshaded := CanvasItemMaterial.new()
 	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	_picture.material = unshaded
+	_picture.material = gold_material() if doubled else unshaded
 	add_child(_picture)
 	_dress_up()
 	_picture.frame_changed.connect(_on_frame_changed)
 	_picture.animation_finished.connect(queue_free)
 	_picture.play(&"aura")
+	# A PARTY COPY FOLLOWS ITS MEMBER (THE GOLD STAFF'S ROLLS).
+	set_physics_process(for_only != null)
+
+
+func _physics_process(_delta: float) -> void:
+	if for_only == null:
+		return
+	if not is_instance_valid(for_only) or not for_only.is_inside_tree():
+		for_only = null
+		return
+	global_position = feet_of(for_only)
 
 
 func _on_frame_changed() -> void:
@@ -265,14 +344,14 @@ func _dress_up() -> void:
 	beam_glow.region_enabled = true
 	beam_glow.position = pillar_top_left() - Vector2(GLOW_SPREAD, SHAFT_HEIGHT)
 	beam_glow.material = added
-	beam_glow.modulate = GLOW_COLOUR
+	beam_glow.modulate = glow_colour()
 	add_child(beam_glow)
 	move_child(beam_glow, 0)
 	ring_glow = Sprite2D.new()
 	ring_glow.name = "ringglow"
 	ring_glow.texture = ring_glow_texture()
 	ring_glow.material = added
-	ring_glow.modulate = GLOW_COLOUR
+	ring_glow.modulate = glow_colour()
 	ring_glow.z_index = -1
 	ring_glow.visible = false
 	add_child(ring_glow)
@@ -280,12 +359,12 @@ func _dress_up() -> void:
 	shaft.name = "shaft"
 	shaft.centered = false
 	shaft.texture = shaft_texture()
-	shaft.material = unshaded
+	shaft.material = gold_material() if doubled else unshaded
 	shaft.position = pillar_top_left() - Vector2(0.0, SHAFT_HEIGHT)
 	add_child(shaft)
 	light = PointLight2D.new()
 	light.name = "light"
-	light.color = LIGHT_COLOUR
+	light.color = GOLD_LIGHT if doubled else LIGHT_COLOUR
 	light.texture = LIGHT_TEXTURE
 	# The texture is 256 px across.
 	light.texture_scale = LIGHT_REACH * 2.0 / 256.0
@@ -307,7 +386,7 @@ func _dress_up() -> void:
 	sparkles.gravity = Vector2.ZERO
 	sparkles.initial_velocity_min = 140.0
 	sparkles.initial_velocity_max = 200.0
-	sparkles.color_ramp = sparkle_colours()
+	sparkles.color_ramp = sparkle_colours(doubled)
 	sparkles.material = unshaded
 	sparkles.z_index = 1
 	sparkles.emitting = true
@@ -417,10 +496,13 @@ static func ring_glow_texture() -> Texture2D:
 	return _ring_glow
 
 
-static func sparkle_colours() -> Gradient:
+static func sparkle_colours(gold: bool = false) -> Gradient:
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.4, 1.0])
-	ramp.colors = PackedColorArray([Color(1.0, 1.0, 1.0), Color(0.82, 1.0, 0.6), Color(0.6, 1.0, 0.4, 0.0)])
+	if gold:
+		ramp.colors = PackedColorArray([Color(1.0, 1.0, 0.9), Color(1.0, 0.85, 0.45), Color(1.0, 0.7, 0.25, 0.0)])
+	else:
+		ramp.colors = PackedColorArray([Color(1.0, 1.0, 1.0), Color(0.82, 1.0, 0.6), Color(0.6, 1.0, 0.4, 0.0)])
 	return ramp
 
 
@@ -455,6 +537,10 @@ func land() -> void:
 	"""The beam is down: who the ring heals, and the blobs for everyone
 	outside it."""
 	var me: Node2D = my_player()
+	# A PARTY COPY heals its one member, in that member's own game: no blobs.
+	if for_only != null:
+		_me_inside = for_only == me
+		return
 	_me_inside = me != null and inside(feet_of(me))
 	var others: Array[Node2D] = []
 	if me != null and not _me_inside and can_be_healed(me):
@@ -475,12 +561,56 @@ func land() -> void:
 		var mine: bool = whom != null and whom == me
 		var amount: int = 0
 		if mine:
-			amount = maxi(1, ceili(float(int(me.get("max_hp"))) * HEAL_SHARE / float(shares[me])))
+			amount = maxi(1, ceili(float(int(me.get("max_hp"))) * HEAL_SHARE * float(heal_scale())
+				/ float(shares[me])))
 		var blob: HealBlob = HealBlob.send(get_parent() if get_parent() != null else self, at,
-			whom, amount, mine)
+			whom, amount, mine, doubled)
 		if unseen and blob != null:
 			blob.visible = false
 		blobs.append(blob)
+	if party:
+		reach_the_party(me, out)
+
+
+func reaches_my_party() -> bool:
+	"""Whether this aura's party roll is about this game's party: its own
+	healer's (the caster is this game's player, or nobody said), or a
+	picture's who is in it."""
+	if not Party.in_one():
+		return false
+	if caster == null or caster == my_player():
+		return true
+	return Party.is_member(str(caster.get("display_name")))
+
+
+func reach_the_party(me: Node2D, reached: Array[Node2D]) -> void:
+	"""THE GOLD STAFF'S 1%: a copy of the aura on every party member this game
+	draws - this game's player and the pictures in the party - wherever they
+	stand, but not on one the ring or its blobs reach already."""
+	if not is_inside_tree() or not reaches_my_party():
+		return
+	var members: Array[Node2D] = []
+	if me != null and can_be_healed(me):
+		members.append(me)
+	for picture in get_tree().get_nodes_in_group(&"remoteplayers"):
+		if picture is Node2D and picture != me and Party.is_member(str(picture.get("display_name"))):
+			members.append(picture as Node2D)
+	var parent: Node = get_parent() if get_parent() != null else self
+	for member in members:
+		if member in reached or inside(feet_of(member)):
+			continue
+		var copy := HealAura.new()
+		copy.name = "healaura_party"
+		copy.cosmetic = true
+		copy.doubled = doubled
+		copy.for_only = member
+		copy.heal_target = heal_target
+		parent.add_child(copy)
+		copy.global_position = feet_of(member)
+		copy.reset_physics_interpolation()
+		if unseen:
+			copy.unseen = true
+		party_copies.append(copy)
 
 
 func outside_near(bodies: Array[Node2D]) -> Array[Node2D]:
@@ -511,8 +641,11 @@ func tick() -> void:
 	aura only."""
 	ticks_done += 1
 	var me: Node2D = my_player()
-	if _me_inside and can_be_healed(me) and inside(feet_of(me)):
-		var amount: int = heal_each(int(me.get("max_hp")))
+	# A PARTY COPY heals its member wherever they go (it follows them).
+	var mine: bool = _me_inside and can_be_healed(me) \
+		and (for_only == me if for_only != null else inside(feet_of(me)))
+	if mine:
+		var amount: int = heal_each(int(me.get("max_hp")), heal_scale())
 		me.call("heal", amount)
 		healed += amount
 		# WARDING LIGHT (a Descent run's, 0.124.0): your ward fills as much.

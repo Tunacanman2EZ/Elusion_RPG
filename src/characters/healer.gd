@@ -128,6 +128,21 @@ const AURA_DAMAGE_SHARE := 2.0
 const HealerLaser := preload("res://src/characters/healerlaser.gd")
 const LASER_XP := 5
 
+# THE GOLD STAFF'S ROLLS (0.180.0). The owner: "healers staff 10% chance for
+# double heal 1% chance to heal every allie in the party". With the Gold
+# Staff in hand each aura rolls (drop_aura()): GOLD_DOUBLE_CHANCE that it
+# heals twice the share and comes down gold, GOLD_PARTY_CHANCE that it also
+# comes down on every party member in the area, wherever they stand
+# (healaura.gd, THE GOLD STAFF'S ROLLS). The owner panel's "Always roll the
+# 10%" and "Always roll the 1%" make them every aura (common_forced(),
+# rare_forced()). The rolls ride the picture as its flags, and the presence
+# server grants the heals they give only to a healer holding the staff.
+const GOLD_DOUBLE_CHANCE := 0.1
+const GOLD_PARTY_CHANCE := 0.01
+# Vars as well, so a test can make a roll certain either way.
+var gold_double_chance: float = GOLD_DOUBLE_CHANCE
+var gold_party_chance: float = GOLD_PARTY_CHANCE
+
 
 # A cursor delta shorter than this counts as "no direction at all" — see
 # _get_direction_to_cursor(). Compared against length_squared() so the check
@@ -342,9 +357,23 @@ func drop_aura(at: Vector2) -> HealAura:
 	_aim_ring_fired()
 	var orb_hit: int = roundi((damage_per_magic + weapon_damage_roll()) * get_damage_multiplier())
 	var parent: Node = get_tree().current_scene if is_inside_tree() else get_parent()
-	var aura: HealAura = HealAura.drop(parent, at, maxi(1, roundi(orb_hit * AURA_DAMAGE_SHARE)))
-	Presence.tell_attack("heal", global_position, at)
+	var rolls: int = aura_rolls()
+	var aura: HealAura = HealAura.drop(parent, at, maxi(1, roundi(orb_hit * AURA_DAMAGE_SHARE)), false, rolls, self)
+	Presence.tell_attack("heal", global_position, at, 0.0, rolls)
 	return aura
+
+
+func aura_rolls() -> int:
+	"""THE GOLD STAFF'S ROLLS for an aura dropped now: HealAura.ROLL_DOUBLE
+	and HealAura.ROLL_PARTY, each rolled - only with the Gold Staff in hand."""
+	if not wields_laser():
+		return 0
+	var rolls: int = 0
+	if common_forced() or randf() < gold_double_chance:
+		rolls |= HealAura.ROLL_DOUBLE
+	if rare_forced() or randf() < gold_party_chance:
+		rolls |= HealAura.ROLL_PARTY
+	return rolls
 
 
 # =============================================================================

@@ -206,6 +206,8 @@ var gifts_button: Button = null
 
 @onready var god_mode_button: CheckButton = get_node_or_null("%godmodebutton")
 @onready var immune_button: CheckButton = get_node_or_null("%immunebutton")
+# INFINITE MANA (0.180.0), in the switch grid with God mode and Immune.
+@onready var mana_button: CheckButton = get_node_or_null("%manabutton")
 @onready var pvp_button: CheckButton = get_node_or_null("%pvpbutton")
 @onready var trade_button: CheckButton = get_node_or_null("%tradebutton")
 # THE KILL RECEIPTS (0.57.0): kills paid only on the server's own count.
@@ -618,6 +620,7 @@ const SWITCH_HINTS := {
 	"meterbutton": "DPS, fight log.",
 	"commonbutton": "Mythics roll 10%.",
 	"rarebutton": "Mythics roll 1%.",
+	"manabutton": "Mana never runs out.",
 }
 # Shorter names in the grid, so two columns fit the panel's 370 (the hint
 # under each says the rest; the tooltip still says everything).
@@ -626,6 +629,7 @@ const SWITCH_NAMES := {
 	"perfbutton": "Readout",
 	"commonbutton": "Roll 10%",
 	"rarebutton": "Roll 1%",
+	"manabutton": "Infinite mana",
 }
 # LAG TESTS (0.138.0): switch one thing off, watch whether the readout's
 # hitches stop - the only way to tell a graphics card drawing too much from a
@@ -946,6 +950,8 @@ func active_now() -> Array:
 		on.append("God mode")
 	if GameState.immune_effects:
 		on.append("Immune")
+	if GameState.infinite_mana:
+		on.append("Mana")
 	if PerfOverlay.is_shown():
 		on.append("Readout")
 	if meter_button != null and meter_button.button_pressed:
@@ -1369,6 +1375,7 @@ func _on_visibility_changed() -> void:
 
 func _sync_god_mode_button() -> void:
 	_sync_immune_button()
+	_sync_mana_button()
 	_sync_lag_tests()
 	if god_mode_button == null:
 		return
@@ -1430,6 +1437,37 @@ func _on_immune_toggled(pressed: bool) -> void:
 	_set_testing_status("[GM] immune to effects ON - no chill, freeze, burn, soak, shove, root, dazzle or wither; damage still lands."
 		if pressed else "[GM] immune to effects OFF.")
 	print("[GM] immune to effects %s (%s)" % ["ON" if pressed else "OFF", Api.username])
+
+
+# INFINITE MANA (0.180.0) - the owner: "i also need a infinite mana option in
+# my gm panel". GameState.infinite_mana, read by Player's `mana` setter with
+# the rank asked every time: whatever spends it, it is put back to full on
+# the spot, so every class's every cost is covered without touching each one.
+# Cooldowns still hold. On, the bar fills at once.
+
+func _sync_mana_button() -> void:
+	if mana_button == null:
+		return
+	if not mana_button.toggled.is_connected(_on_mana_toggled):
+		mana_button.toggled.connect(_on_mana_toggled)
+	mana_button.set_pressed_no_signal(GameState.infinite_mana)
+	mana_button.disabled = not Api.role_at_least(Api.GOD_MODE_MIN_ROLE)
+
+
+func _on_mana_toggled(pressed: bool) -> void:
+	if not Api.role_at_least(Api.GOD_MODE_MIN_ROLE):
+		_sync_mana_button()
+		_set_testing_status("[GM] infinite mana needs %s or above."
+			% Api.rank_name(Api.GOD_MODE_MIN_ROLE))
+		return
+	GameState.infinite_mana = pressed
+	if pressed and is_inside_tree():
+		var me: Node = get_tree().get_first_node_in_group("player")
+		if me != null and "max_mana" in me:
+			me.set("mana", int(me.get("max_mana")))
+	_set_testing_status("[GM] infinite mana ON - every cost is put straight back; cooldowns still hold."
+		if pressed else "[GM] infinite mana OFF.")
+	print("[GM] infinite mana %s (%s)" % ["ON" if pressed else "OFF", Api.username])
 
 
 # =============================================================================

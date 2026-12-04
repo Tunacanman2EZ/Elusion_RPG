@@ -151,6 +151,15 @@ var god_mode: bool = false
 # god_mode is.
 var immune_effects: bool = false
 
+# INFINITE MANA (0.180.0) - the owner: "i also need a infinite mana option in
+# my gm panel". The switch in the Testing tab's grid. Player's `mana` setter
+# reads it, with the rank asked every time, and puts any spend straight back
+# to max_mana - so every class's every cost (spells, the aura, the barrier,
+# Dynamite, the tank's drain) is covered at once. Cooldowns still hold. Mana
+# is the client's alone (the server keeps none), so this grants nothing the
+# server would see. Transient, as god_mode is.
+var infinite_mana: bool = false
+
 # THE TESTING GROUND (0.151.1) - the owner: "maybe we should make a new
 # minigame called testing ground since minigame is designed to spawn slimes
 # not test". The Minigames card's owner-only Go sets it and travels to the

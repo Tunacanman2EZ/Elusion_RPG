@@ -1122,6 +1122,144 @@ func _pull_run(magnet_holds: int) -> float:
 	return dy
 
 
+func _barrier_sim(ring: Node2D, crowd: Array, fps: float, seconds: float) -> Dictionary:
+	"""(_test_the_axe_barrier().) The barrier on two clocks, as the game runs
+	it: the turn moved each frame (_process()'s sum), advance() each of 80
+	physics ticks, for `seconds`. Then every cut is matched to a real
+	crossing - an axe over that monster's angle, worked out here from the
+	geometry, not read from the ring: a cut may only be for a crossing the
+	axes came within SWEEP of since the check before it, and each crossing
+	takes one cut. A cut with no crossing left to be is a double count; a
+	crossing well inside the run with no cut is a miss. Returns the fewest and
+	most cuts on one monster, the crossings, the doubles and the misses."""
+	const Barrier := preload("res://src/projectiles/axebarrier.gd")
+	ring.set("_last_cut", {})
+	ring.set("_turn_checked", -1.0)
+	ring.set("_spun", 0.0)
+	ring.set("_check_left", 0.0)
+	ring.set("turn", 0.0)
+	for m in crowd:
+		(m.get("taken") as Array).clear()
+	var turn_time: float = float(ring.call("turn_seconds"))
+	var spun: float = 0.0
+	var at_check: float = -1.0
+	var biggest_move: float = 0.0
+	# Per monster, [the turn at the cut's check, how far it had come since the one before].
+	var cuts: Array = []
+	for m in crowd:
+		cuts.append([])
+	var frame_at: float = 0.0
+	var tick_at: float = 0.0
+	var tick: float = 1.0 / 80.0
+	while tick_at < seconds:
+		if frame_at <= tick_at:
+			frame_at += 1.0 / fps
+			spun += TAU / fps / turn_time
+			ring.set("turn", fposmod(spun, TAU))
+			continue
+		var before: Array = []
+		for m in crowd:
+			before.append((m.get("taken") as Array).size())
+		ring.call("advance", tick, crowd)
+		tick_at += tick
+		if is_equal_approx(float(ring.get("_check_left")), Barrier.CHECK_SECONDS):
+			var came: float = spun - at_check if at_check >= 0.0 else 0.0
+			at_check = spun
+			biggest_move = maxf(biggest_move, came)
+			for k in crowd.size():
+				if (crowd[k].get("taken") as Array).size() > int(before[k]):
+					(cuts[k] as Array).append([spun, came])
+	var middle: Vector2 = ring.global_position
+	var doubles: int = 0
+	var misses: int = 0
+	var crossings: int = 0
+	var fewest: int = 1 << 30
+	var most: int = 0
+	for k in crowd.size():
+		var angle: float = ((crowd[k] as Node2D).global_position - middle).angle()
+		var times: Array = []
+		for axe in Barrier.AXES:
+			var first: float = fposmod(angle - TAU * float(axe) / float(Barrier.AXES), TAU) - TAU
+			while first <= spun + TAU:
+				times.append(first)
+				first += TAU
+		times.sort()
+		var taken: Array = []
+		taken.resize(times.size())
+		taken.fill(false)
+		for cut in cuts[k]:
+			var s_at: float = float(cut[0])
+			var came: float = float(cut[1])
+			var found: bool = false
+			for j in times.size():
+				var c: float = float(times[j])
+				if not bool(taken[j]) and c >= s_at - came - Barrier.SWEEP - 0.0001 and c <= s_at + Barrier.SWEEP + 0.0001:
+					taken[j] = true
+					found = true
+					break
+			if not found:
+				doubles += 1
+		for j in times.size():
+			var c: float = float(times[j])
+			if c >= Barrier.SWEEP and c <= at_check - 2.0 * (biggest_move + Barrier.SWEEP):
+				crossings += 1
+				if not bool(taken[j]):
+					misses += 1
+		fewest = mini(fewest, (cuts[k] as Array).size())
+		most = maxi(most, (cuts[k] as Array).size())
+	return {"fewest": fewest, "most": most, "crossings": crossings, "doubles": doubles, "misses": misses}
+
+
+func _barrier_movers(ring: Node2D, hero: Node2D, monster_script: GDScript, seconds: float) -> Array:
+	"""(_test_the_axe_barrier().) Cuts a second on one monster for three
+	movers, 6 of each round the ring, on real clocks (60 frames, 80 physics
+	ticks a second): orbiting at RADIUS with the turn at 2 rad/s, against it,
+	and jittering 8 px from the middle."""
+	const Barrier := preload("res://src/projectiles/axebarrier.gd")
+	ring.set("_last_cut", {})
+	ring.set("_turn_checked", -1.0)
+	ring.set("_spun", 0.0)
+	ring.set("_check_left", 0.0)
+	hero.set("mana", 100000)
+	var crowd: Array = []
+	for kind in 3:
+		for j in 6:
+			var m: Node2D = monster_script.new()
+			m.set_meta("kind", kind)
+			m.set_meta("at", TAU * float(j) / 6.0 + 0.2 * float(kind))
+			hero.add_child(m)
+			crowd.append(m)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var turn_time: float = float(ring.call("turn_seconds"))
+	var spun: float = 0.0
+	var frame_at: float = 0.0
+	var tick_at: float = 0.0
+	var tick: float = 1.0 / 80.0
+	while tick_at < seconds:
+		if frame_at <= tick_at:
+			frame_at += 1.0 / 60.0
+			spun += TAU / 60.0 / turn_time
+			ring.set("turn", fposmod(spun, TAU))
+			continue
+		for m in crowd:
+			var at: float = float(m.get_meta("at"))
+			match int(m.get_meta("kind")):
+				0:
+					m.position = Vector2(Barrier.RADIUS, 0).rotated(at + 2.0 * tick_at) + Barrier.MIDDLE
+				1:
+					m.position = Vector2(Barrier.RADIUS, 0).rotated(at - 2.0 * tick_at) + Barrier.MIDDLE
+				_:
+					m.position = Vector2(8, 0).rotated(at) + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)) + Barrier.MIDDLE
+		ring.call("advance", tick, crowd)
+		tick_at += tick
+	var rates: Array = [0.0, 0.0, 0.0]
+	for m in crowd:
+		rates[int(m.get_meta("kind"))] = float(rates[int(m.get_meta("kind"))]) + float((m.get("taken") as Array).size()) / 6.0 / seconds
+		m.queue_free()
+	return rates
+
+
 # THE AXE BARRIER (0.179.0) - the owner: "lets add warriors right click attack
 # i want 5 mythic axes to spawn around character and spin in a circle around
 # the character like a barrior", "right click only works when the axe is
@@ -1166,7 +1304,11 @@ func _test_the_axe_barrier() -> void:
 	far.position = Vector2(Barrier.RADIUS + Barrier.AXE_REACH + 20.0, 0) + Barrier.MIDDLE
 	hero.add_child(far)
 	var steps: int = int(round(Barrier.TURN_SECONDS / Barrier.CHECK_SECONDS))
-	for k in steps:
+	# A turn to warm up, then one counted: a turn counted from just anywhere
+	# can catch the first axe again as it comes round, a sweep early.
+	for k in steps * 2:
+		if k == steps:
+			(near.get("taken") as Array).clear()
 		ring.set("turn", fposmod(float(ring.get("turn")) + TAU / float(steps), TAU))
 		ring.call("advance", Barrier.CHECK_SECONDS, [near, far])
 	var taken: Array = near.get("taken")
@@ -1181,7 +1323,6 @@ func _test_the_axe_barrier() -> void:
 	wide_ring.set("caster", hero)
 	wide_ring.set("wounds", false)
 	wide_ring.set("wide", true)
-	wide_ring.set("bloody", true)
 	hero.add_child(wide_ring)
 	await get_tree().process_frame
 	wide_ring.set_process(false)
@@ -1189,17 +1330,131 @@ func _test_the_axe_barrier() -> void:
 	var out_there: Node2D = monster_script.new()
 	out_there.position = Vector2(Barrier.RADIUS * 1.4, 0).rotated(0.3) + Barrier.MIDDLE
 	hero.add_child(out_there)
-	for k in steps:
+	for k in steps * 2:
+		if k == steps:
+			(out_there.get("taken") as Array).clear()
 		wide_ring.set("turn", fposmod(float(wide_ring.get("turn")) + TAU / float(steps), TAU))
 		wide_ring.call("advance", Barrier.CHECK_SECONDS, [out_there])
 	check("the roll applies (the owner: \"1% and 10% still apply\"): a wide one reaches WIDE_REACH times as far and cuts what is out there, no harder",
 		is_equal_approx(float(wide_ring.call("radius")), Barrier.RADIUS * SpinningAxe.WIDE_REACH)
 		and (out_there.get("taken") as Array).size() == 5 and (out_there.get("taken") as Array).all(func(a): return int(a) == 25),
 		out_there.get("taken"))
-	check("  a bloody one flings blood off the ring and spatters round it, its lightning red",
-		wide_ring.get_node_or_null("blood") is CPUParticles2D and wide_ring.get_node_or_null("spatter") is CPUParticles2D
-		and ring.get_node_or_null("blood") == null)
 	wide_ring.queue_free()
+	# ---- the bloody roll (0.180.0): red, and twice as fast ----
+	var red_ring: Node2D = Barrier.new()
+	red_ring.set("caster", hero)
+	red_ring.set("wounds", false)
+	red_ring.set("bloody", true)
+	hero.add_child(red_ring)
+	await get_tree().process_frame
+	red_ring.set_process(false)
+	red_ring.set_physics_process(false)
+	check("  a bloody one flings blood off the ring and spatters round it, its lightning red",
+		red_ring.get_node_or_null("blood") is CPUParticles2D and red_ring.get_node_or_null("spatter") is CPUParticles2D
+		and ring.get_node_or_null("blood") == null)
+	var red_turn: float = float(red_ring.call("turn_seconds"))
+	var in_red: Node2D = monster_script.new()
+	in_red.position = Vector2(Barrier.RADIUS, 0).rotated(2.0) + Barrier.MIDDLE
+	hero.add_child(in_red)
+	var red_steps: int = int(round(red_turn / Barrier.CHECK_SECONDS))
+	for k in red_steps * 4:
+		if k == red_steps * 2:
+			(in_red.get("taken") as Array).clear()
+		red_ring.set("turn", fposmod(float(red_ring.get("turn")) + TAU / float(red_steps), TAU))
+		red_ring.call("advance", Barrier.CHECK_SECONDS, [in_red])
+	var combat: Dictionary = (JSON.parse_string(FileAccess.get_file_as_string("res://data/gamedata.json")) as Dictionary)["combat"]
+	var row: Dictionary = combat["classes"]["warrior"]
+	var bound: float = 1.0 / float(row["cooldown"]) + (1.0 + float(row["axe_spin_max_rate"])) / float(row["swing_seconds"])
+	var red_rate: float = float(Barrier.AXES) * Barrier.CUT_SHARE / red_turn
+	check("the 1%% (\"speed up the spin ... when 1%% happens\"): a bloody barrier turns twice as fast and cuts as it goes - 10 cuts in a second, %.2f swings a second, under the Double Axe's server bound (%.1f)" % [red_rate, bound],
+		is_equal_approx(red_turn, Barrier.TURN_SECONDS * Barrier.BLOODY_TURN) and Barrier.BLOODY_TURN == 0.5
+		and (in_red.get("taken") as Array).size() == 10 and red_rate <= bound / 3.0, in_red.get("taken"))
+	var plain_swirl: float = float(ring.get("swirl"))
+	ring.call("_process", 0.1)
+	var red_swirl: float = float(red_ring.get("swirl"))
+	red_ring.call("_process", 0.1)
+	check("each axe its whirlwind (\"all of them get white and [then] red on 1%\"): the thrown axe's two rings of streaks round every axe, turning - twice as fast on a bloody one",
+		Barrier.WHIRL_RADIUS == SpinningAxe.HIT_RADIUS and Barrier.WHIRL_RED != Barrier.WHIRL_WHITE
+		and is_equal_approx(float(red_ring.get("swirl")) - red_swirl, 2.0 * (float(ring.get("swirl")) - plain_swirl))
+		and float(ring.get("swirl")) > plain_swirl
+		and _func_body(_code_src("res://src/projectiles/axebarrier.gd"), "func _draw_bolts(").contains("_draw_whirls(points)")
+		and _func_body(_code_src("res://src/projectiles/axebarrier.gd"), "func _draw_whirls(").contains("WHIRL_RED if bloody else WHIRL_WHITE"))
+	red_ring.set("_turn_checked", 0.7)
+	red_ring.set("turn", 1.0)
+	check("  a fast turn never jumps past a monster: an axe cuts what it came past since the last check, not only what it is on now",
+		bool(red_ring.call("_swept", 0.6)) and not bool(red_ring.call("_swept", 1.5)))
+	red_ring.queue_free()
+	# NO DOUBLE COUNT AT SPEED (0.180.0, the owner: "verify that sweeping between
+	# the axe's previous and current angle still respects per-monster hit
+	# cooldowns so a single monster sitting near the edge of the orbit doesn't
+	# get double-counted across consecutive swept segments"). Real clocks: the
+	# turn moved by frames (20, 60, 144 a second), the checks by 80 physics ticks
+	# a second, for 6 s, on 48 monsters round the ring - every other one at the
+	# very edge of its reach - and every cut matched to a real crossing
+	# (_barrier_sim()). Against 0.179.0's cooldown in time it finds the bloody
+	# turn missing a pass in five (528 of 2,724); with the crossing guard taken
+	# out, about 2,300 doubles.
+	var crowd: Array = []
+	for i in 48:
+		var m: Node2D = monster_script.new()
+		var at_r: float = (Barrier.RADIUS + Barrier.AXE_REACH - 0.5) if i % 2 == 0 else Barrier.RADIUS
+		m.position = Vector2(at_r, 0).rotated(TAU * float(i) / 48.0 + 0.013) + Barrier.MIDDLE
+		hero.add_child(m)
+		crowd.append(m)
+	hero.set("mana", 100000)
+	var said: Array = []
+	var held: bool = true
+	for is_bloody in [true, false]:
+		var sim: Node2D = Barrier.new()
+		sim.set("caster", hero)
+		sim.set("wounds", false)
+		sim.set("bloody", is_bloody)
+		hero.add_child(sim)
+		await get_tree().process_frame
+		sim.set_process(false)
+		sim.set_physics_process(false)
+		for fps in [20.0, 60.0, 144.0]:
+			var got: Dictionary = _barrier_sim(sim, crowd, fps, 6.0)
+			said.append("%s %d fps: %d-%d cuts a monster, %d crossings checked, %d double, %d missed" % [
+				"bloody" if is_bloody else "plain", int(fps), got["fewest"], got["most"], got["crossings"],
+				got["doubles"], got["misses"]])
+			held = held and int(got["doubles"]) == 0 and int(got["misses"]) == 0 and int(got["crossings"]) > 0
+		sim.queue_free()
+	for m in crowd:
+		m.queue_free()
+	hero.set("mana", 1000)
+	print("  " + "\n  ".join(said))
+	check("  and never counted twice: on real clocks, at 20, 60 and 144 frames a second, every cut is one axe's crossing and every crossing is cut - at the edge of the reach too, plain or bloody",
+		held, said)
+	# AND MONSTERS THAT MOVE (zz/movesim.gd): one orbiting with the turn at 2
+	# rad/s meets the axes slower, one against it faster, by exactly that much;
+	# one jittering by the warrior's middle is no more than one standing still.
+	# (A first version kept one crossing a monster, not one an axe; this
+	# would have shown a moving monster's crossing creeping on.)
+	var moving: Array = []
+	var moved_right: bool = true
+	for is_bloody in [false, true]:
+		var mover_ring: Node2D = Barrier.new()
+		mover_ring.set("caster", hero)
+		mover_ring.set("wounds", false)
+		mover_ring.set("bloody", is_bloody)
+		hero.add_child(mover_ring)
+		await get_tree().process_frame
+		mover_ring.set_process(false)
+		mover_ring.set_physics_process(false)
+		var rates: Array = _barrier_movers(mover_ring, hero, monster_script, 6.0)
+		var w: float = TAU / float(mover_ring.call("turn_seconds"))
+		var want: Array = [float(Barrier.AXES) * (w - 2.0) / TAU, float(Barrier.AXES) * (w + 2.0) / TAU,
+			float(Barrier.AXES) * w / TAU]
+		moving.append("%s: with %.2f (%.2f), against %.2f (%.2f), jitter %.2f (at most %.2f)" % [
+			"bloody" if is_bloody else "plain", rates[0], want[0], rates[1], want[1], rates[2], want[2]])
+		moved_right = moved_right and absf(float(rates[0]) - float(want[0])) <= 0.3 \
+			and absf(float(rates[1]) - float(want[1])) <= 0.3 and float(rates[2]) <= float(want[2]) + 0.2
+		mover_ring.queue_free()
+	hero.set("mana", 1000)
+	print("  " + "\n  ".join(moving))
+	check("  and monsters that move are cut once a crossing too - orbiting with the turn fewer, against it more, jittering at the middle no more than standing",
+		moved_right, moving)
 	# ---- the mana ----
 	var mana_was: int = int(hero.get("mana"))
 	for k in 20:
@@ -1222,7 +1477,8 @@ func _test_the_axe_barrier() -> void:
 		shown.size() == 1 and picture != null and bool(picture.get("cosmetic")) and not bool(picture.call("has_reach"))
 		and again.is_empty() and body.get_child_count() == 1)
 	picture.set("hold_left", 0.01)
-	await get_tree().process_frame
+	# Its own clock, not the run's: a quick run's two frames can be under 0.01 s.
+	picture.call("_process", 0.02)
 	await get_tree().process_frame
 	check("  and it goes on its own when the word stops (HOLD_SECONDS)", not is_instance_valid(picture))
 	RemoteAttacks.fire(body, ["ring", 0, 0.0, 0.0, 0.0, 0.0, 0, 1])
@@ -1259,3 +1515,272 @@ func _test_the_axe_barrier() -> void:
 		gear.contains("lower_barrier()") and click.contains("if is_dying:\n\t\t\tlower_barrier()")
 		and raise.contains("Presence.tell_attack(\"ring\"") and _func_body(code, "func lower_barrier(").contains("Presence.tell_attack(\"ring\""))
 	print("  the axe barrier: done")
+
+
+# THE CROWD WAITING SHOWS NOTHING (0.180.0) - the owner: "when i spawn enemies
+# from gm panel they all have health bars etc", and "the goal is optmize".
+func _test_the_waiting_crowd_shows_nothing() -> void:
+	section("THE CROWD WAITING SHOWS NOTHING (0.180.0): a waiter at full health wears no bar and no rings; a seat or a wound brings them back")
+	BaseEnemy._seats.clear()
+	var was_aim: Variant = Settings.get_value("aim_rings")
+	var was_circles: Variant = Settings.get_value("range_circles")
+	Settings.set_value("aim_rings", true)
+	Settings.set_value("range_circles", true)
+	var world := Node2D.new()
+	add_child(world)
+	var target := Node2D.new()
+	target.add_to_group("player")
+	target.position = Vector2(-30000, -30000)
+	world.add_child(target)
+	var crowd: Array = []
+	for i in 66:
+		var monster: BaseEnemy = (load("res://scene/enemy/icefiresprite.tscn") as PackedScene).instantiate()
+		monster.position = target.position + Vector2(90, 0).rotated(float(i) * 0.1)
+		world.add_child(monster)
+		crowd.append(monster)
+	await get_tree().process_frame
+	for monster in crowd:
+		monster.set_physics_process(false)
+		monster.player = target
+		monster.engaged = true
+	for i in 64:
+		crowd[i].take_seat(50.0 + i)
+	var fighter: BaseEnemy = crowd[0]
+	var waiter: BaseEnemy = crowd[64]
+	var other: BaseEnemy = crowd[65]
+	waiter._wait_turn()
+	other._wait_turn()
+	var bar_shown := func(m: BaseEnemy) -> bool:
+		var bar: CanvasItem = m.get_node_or_null("healthbar") as CanvasItem
+		return bar != null and bar.visible
+	var rings_shown := func(m: BaseEnemy) -> Array:
+		var ring: Node = m.get("_threat_ring")
+		if ring == null:
+			return [false, false]
+		m.set_physics_process(true)
+		ring.call("refresh")
+		m.set_physics_process(false)
+		var sense: CanvasItem = ring.get("sense") as CanvasItem
+		return [(ring as CanvasItem).visible, sense != null and sense.visible]
+	check("a fighter at full health wears its bar, its aim ring and its circle, as before",
+		fighter.get_node_or_null("healthbar") != null and bar_shown.call(fighter) and rings_shown.call(fighter) == [true, true],
+		[bar_shown.call(fighter), rings_shown.call(fighter)])
+	check("  a monster waiting its turn at full health wears none of them",
+		waiter.waiting_turn and not bar_shown.call(waiter) and rings_shown.call(waiter) == [false, false],
+		[waiter.waiting_turn, bar_shown.call(waiter), rings_shown.call(waiter)])
+	crowd[1].leave_seat()
+	# Its beat to ask again (it asked on the first tick, before its brain was stopped).
+	other._seat_due_tick = 0
+	other.take_seat(40.0)
+	check("  a seat brings them back that tick", not other.waiting_turn and bar_shown.call(other)
+		and rings_shown.call(other) == [true, true], [other.waiting_turn, bar_shown.call(other)])
+	waiter.hp = waiter.max_hp - 1
+	waiter._paint_bar_shown()
+	check("  and a waiter that is hurt shows its bar (its rings stay down while it waits)",
+		waiter.waiting_turn and bar_shown.call(waiter) and rings_shown.call(waiter) == [false, false])
+	var bar_code: String = _func_body(_code_src("res://src/enemies/baseenemy.gd"), "func _paint_bar_shown(")
+	check("  only what is drawn changes: the bar's rule reads the waiter, nothing in the brain does",
+		bar_code.contains("(engaged and not waiting_turn)"))
+	BaseEnemy._seats.clear()
+	world.queue_free()
+	Settings.set_value("aim_rings", was_aim)
+	Settings.set_value("range_circles", was_circles)
+	await get_tree().process_frame
+	print("  the waiting crowd shows nothing: done")
+
+
+# INFINITE MANA (0.180.0) - the owner: "i also need a infinite mana option in
+# my gm panel".
+func _test_infinite_mana() -> void:
+	section("INFINITE MANA (0.180.0): the GM panel's switch - every spend is put straight back; the owner's alone")
+	var was_role: String = Api.role
+	var was_on: bool = GameState.infinite_mana
+	var body: Node = (load("res://src/characters/player.gd") as GDScript).new()
+	body.set("max_mana", 100)
+	GameState.infinite_mana = false
+	Api.role = "owner"
+	body.set("mana", 40)
+	var off_keeps: bool = int(body.get("mana")) == 40
+	GameState.infinite_mana = true
+	body.set("mana", int(body.get("mana")) - 25)
+	var on_full: bool = int(body.get("mana")) == 100
+	Api.role = "player"
+	body.set("mana", 40)
+	check("off, mana is spent; on, a spend is put back to full on the spot; the rank asked on every write",
+		off_keeps and on_full and int(body.get("mana")) == 40, body.get("mana"))
+	body.free()
+	GameState.infinite_mana = false
+	Api.role = "owner"
+	var gm: Control = (load("res://scene/ui/owner/ownerpanel.tscn") as PackedScene).instantiate() as Control
+	add_child(gm)
+	await get_tree().process_frame
+	var mana: CheckButton = gm.get_node_or_null("%manabutton") as CheckButton
+	var hint: Label = mana.get_parent().get_node_or_null("hint") as Label if mana != null else null
+	check("the switch is in the Testing tab's grid, named and hinted",
+		mana != null and str(mana.get_parent().get_parent().name) == "switchgrid"
+		and mana.text == "Infinite mana" and hint != null and hint.text == "Mana never runs out.")
+	if mana != null:
+		gm.call("_sync_god_mode_button")
+		mana.button_pressed = true
+		var on: bool = GameState.infinite_mana and (gm.call("active_now") as Array).has("Mana")
+		mana.button_pressed = false
+		var off: bool = not GameState.infinite_mana and not (gm.call("active_now") as Array).has("Mana")
+		Api.role = "player"
+		gm.call("_on_mana_toggled", true)
+		check("  on, it is on the ACTIVE strip; off again; and pressed below the owner it does nothing",
+			on and off and not GameState.infinite_mana and not mana.button_pressed)
+	gm.queue_free()
+	Api.role = was_role
+	GameState.infinite_mana = was_on
+	await get_tree().process_frame
+	print("  infinite mana: done")
+
+
+# THE GOLD STAFF'S ROLLS (0.180.0) - the owner: "healers staff 10% chance for
+# double heal 1% chance to heal every allie in the party".
+const _PARTY_PICTURE := "extends Node2D\nvar display_name: String = \"\"\nvar max_hp: int = 200\nvar is_dying: bool = false\n\n\nfunc aim_ring_feet() -> Vector2:\n\treturn Vector2.ZERO\n"
+
+
+func _test_the_gold_staff_rolls() -> void:
+	section("THE GOLD STAFF'S ROLLS (0.180.0): 10% an aura heals double and comes down gold, 1% it comes down on the whole party")
+	var arena := Node2D.new()
+	add_child(arena)
+	# ---- the double ----
+	var me: Node2D = _aura_patient(arena, Vector2(400, 400), 200)
+	var gold: HealAura = HealAura.drop(arena, Vector2(400, 400), 0, true, HealAura.ROLL_DOUBLE)
+	(gold.get_node(^"picture") as AnimatedSprite2D).stop()
+	gold.heal_target = me
+	for frame in [HealAura.LANDS_ON, 6, 8, 10]:
+		gold.reached(frame)
+	var healed: Array = me.get("got")
+	var total: int = 0
+	for n in healed:
+		total += int(n)
+	check("doubled, its four ticks heal twice the share - half the maximum, rounded up a tick at a time",
+		healed.size() == 4 and total >= 100 and total <= 104 and healed[0] == HealAura.heal_each(200, HealAura.DOUBLED),
+		[healed, total])
+	var picture: AnimatedSprite2D = gold.get_node(^"picture") as AnimatedSprite2D
+	check("  and it comes down gold: his art through the gold shader, the glow, the light and the sparkles gold",
+		picture.material == HealAura.gold_material() and gold.shaft.material == HealAura.gold_material()
+		and Color(gold.ring_glow.modulate, 1.0) == HealAura.GOLD_GLOW and gold.light.color == HealAura.GOLD_LIGHT
+		and gold.sparkles.color_ramp.colors[1] != HealAura.sparkle_colours().colors[1])
+	var plain: HealAura = HealAura.drop(arena, Vector2(400, 1000), 0, true)
+	(plain.get_node(^"picture") as AnimatedSprite2D).stop()
+	check("  a plain aura is green, as he drew it, and heals the share", not (plain.get_node(^"picture").material is ShaderMaterial)
+		and HealAura.heal_each(200) * 4 >= 50 and HealAura.heal_each(200) * 4 <= 52)
+	var outside: Node2D = _aura_patient(arena, Vector2(400, 1700), 200)
+	var blobby: HealAura = HealAura.drop(arena, Vector2(500, 1700), 0, true, HealAura.ROLL_DOUBLE)
+	(blobby.get_node(^"picture") as AnimatedSprite2D).stop()
+	blobby.heal_target = outside
+	blobby.reached(HealAura.LANDS_ON)
+	var sent: int = 0
+	for blob in blobby.blobs:
+		if is_instance_valid(blob) and blob.heals:
+			sent += blob.amount
+	var all_gold: bool = not blobby.blobs.is_empty()
+	for blob in blobby.blobs:
+		all_gold = all_gold and is_instance_valid(blob) and blob.gold
+	check("  its blobs are gold and carry twice the share", sent >= 100 and sent <= 108 and all_gold, sent)
+	# ---- the party ----
+	var was_user: String = Api.username
+	Api.username = "medic"
+	Party.apply({"id": 77, "leader": "medic", "members": ["medic", "pal"]}, "medic")
+	var picture_script := GDScript.new()
+	picture_script.source_code = _PARTY_PICTURE
+	picture_script.reload()
+	var pal := Node2D.new()
+	pal.set_script(picture_script)
+	pal.set("display_name", "pal")
+	pal.add_to_group("remoteplayers")
+	arena.add_child(pal)
+	pal.global_position = Vector2(3000, 3000)
+	var stranger := Node2D.new()
+	stranger.set_script(picture_script)
+	stranger.set("display_name", "stranger")
+	stranger.add_to_group("remoteplayers")
+	arena.add_child(stranger)
+	stranger.global_position = Vector2(3100, 3000)
+	var far_me: Node2D = _aura_patient(arena, Vector2(-3000, -3000), 200)
+	var whole: HealAura = HealAura.drop(arena, Vector2(400, 2400), 0, true, HealAura.ROLL_PARTY)
+	(whole.get_node(^"picture") as AnimatedSprite2D).stop()
+	whole.heal_target = far_me
+	whole.reached(HealAura.LANDS_ON)
+	var onto: Array = []
+	for copy in whole.party_copies:
+		onto.append(copy.for_only)
+	check("the party roll comes down on every party member this game draws, however far - you and your party's pictures, not a stranger",
+		whole.party_copies.size() == 2 and onto.has(far_me) and onto.has(pal) and not onto.has(stranger), onto)
+	var mine: HealAura = null
+	var theirs: HealAura = null
+	for copy in whole.party_copies:
+		(copy.get_node(^"picture") as AnimatedSprite2D).stop()
+		if copy.for_only == far_me:
+			mine = copy
+		else:
+			theirs = copy
+	for frame in [HealAura.LANDS_ON, 6, 8, 10]:
+		if theirs != null:
+			theirs.reached(frame)
+	var after_theirs: int = (far_me.get("got") as Array).size()
+	far_me.global_position = Vector2(-3200, -3100)
+	if mine != null:
+		mine._physics_process(0.0)
+		for frame in [HealAura.LANDS_ON, 6, 8, 10]:
+			mine.reached(frame)
+	var mine_total: int = 0
+	for n in far_me.get("got"):
+		mine_total += int(n)
+	check("  each copy heals only its member, in that member's own game - yours heals you the share, following you as you walk",
+		after_theirs == 0 and mine != null and mine.global_position == far_me.global_position
+		and mine_total >= 50 and mine_total <= 52 and mine.blobs.is_empty() and mine.cosmetic, [after_theirs, mine_total])
+	pal.global_position = Vector2(400, 3200)
+	var near: HealAura = HealAura.drop(arena, Vector2(400, 3200), 0, true, HealAura.ROLL_PARTY)
+	(near.get_node(^"picture") as AnimatedSprite2D).stop()
+	near.heal_target = far_me
+	near.reached(HealAura.LANDS_ON)
+	var near_onto: Array = []
+	for copy in near.party_copies:
+		near_onto.append(copy.for_only)
+	check("  not on one the ring already reaches - each is healed the share once", near_onto == [far_me], near_onto)
+	var from_stranger: HealAura = HealAura.drop(arena, Vector2(400, 3800), 0, true, HealAura.ROLL_PARTY, stranger)
+	(from_stranger.get_node(^"picture") as AnimatedSprite2D).stop()
+	from_stranger.heal_target = far_me
+	from_stranger.reached(HealAura.LANDS_ON)
+	var from_pal: HealAura = HealAura.drop(arena, Vector2(400, 4400), 0, true, HealAura.ROLL_PARTY, pal)
+	(from_pal.get_node(^"picture") as AnimatedSprite2D).stop()
+	from_pal.heal_target = far_me
+	from_pal.reached(HealAura.LANDS_ON)
+	check("  a picture's party roll reaches you only when its healer is in your party",
+		from_stranger.party_copies.is_empty() and from_pal.party_copies.size() >= 1)
+	Party.forget()
+	var alone: HealAura = HealAura.drop(arena, Vector2(400, 5000), 0, true, HealAura.ROLL_PARTY)
+	(alone.get_node(^"picture") as AnimatedSprite2D).stop()
+	alone.heal_target = far_me
+	alone.reached(HealAura.LANDS_ON)
+	check("  and in no party, it is the plain aura", alone.party_copies.is_empty())
+	Api.username = was_user
+	# ---- the wire and the healer ----
+	check("the rolls are the picture's flags: the double the orb's gold bit, the party a bit of its own",
+		HealAura.ROLL_DOUBLE == RemoteAttacks.FLAG_DOUBLE and HealAura.ROLL_PARTY == RemoteAttacks.FLAG_PARTY
+		and RemoteAttacks.FLAG_DOUBLE != RemoteAttacks.FLAG_PARTY)
+	var body := Node2D.new()
+	arena.add_child(body)
+	var drawn: Array = RemoteAttacks.fire(body, ["heal", 0, 0.0, 0.0, 600.0, 6000.0, 0, RemoteAttacks.FLAG_DOUBLE | RemoteAttacks.FLAG_PARTY])
+	var seen: HealAura = drawn[0] as HealAura if not drawn.is_empty() else null
+	check("  another game's aura is drawn with its rolls and knows whose it is",
+		seen != null and seen.doubled and seen.party and seen.caster == body and seen.cosmetic)
+	var code: String = _code_src("res://src/characters/healer.gd")
+	var rolls: String = _func_body(code, "func aura_rolls(")
+	var drop: String = _func_body(code, "func drop_aura(")
+	check("the healer rolls each aura only with the Gold Staff in hand: 10% the double, 1% the party - the GM panel's Roll switches too",
+		is_equal_approx(load("res://src/characters/healer.gd").get_script_constant_map().get("GOLD_DOUBLE_CHANCE", 0.0), 0.1)
+		and is_equal_approx(load("res://src/characters/healer.gd").get_script_constant_map().get("GOLD_PARTY_CHANCE", 0.0), 0.01)
+		and rolls.contains("if not wields_laser():\n\t\treturn 0")
+		and rolls.contains("common_forced() or randf() < gold_double_chance")
+		and rolls.contains("rare_forced() or randf() < gold_party_chance"))
+	check("  and the aura and the picture carry the same rolls",
+		drop.contains("var rolls: int = aura_rolls()") and drop.contains("false, rolls, self)")
+		and drop.contains("Presence.tell_attack(\"heal\", global_position, at, 0.0, rolls)"))
+	arena.queue_free()
+	await get_tree().process_frame
+	print("  the gold staff's rolls: done")
