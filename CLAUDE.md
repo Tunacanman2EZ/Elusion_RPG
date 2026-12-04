@@ -16193,6 +16193,65 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Slimes merge in the Endless, alone (0.177.0)
+
+The owner, 3 Dec, after the mock-up videos (scratchpad mergevid/): "slimes
+merge into bigger ones", "x amount of x6 increases to the next one", "a
+total of 5000 that merge into 1 then the merge will stop", "big ones will
+count as 1 slime on the map so we can keep going", and of hits "it only get
+smaller as players are attacking". Step 1 of the Endless deathmatch plan;
+then party sync, leftovers keeping their land and marbling, the tide forcing
+merges, the 5,000 boss, variations, hazards.
+
+- **Two rested slimes in one CELL become one** (swarm.gd `_begin_step()`
+  finds them - the first rested slime in a cell owns it this step
+  (`_m_stamp`, `_m_owner`), the next is a pair, at most `MERGE_A_STEP` (64)
+  pairs; `_merge_found()` then `merge_slimes()`). The one with more inside
+  keeps its place, colour and batch; `held` (slimes inside) and `hp` add,
+  `unit` (one slime's full health) is their average. A newborn rests
+  `MERGE_FIRST` (6 s), every merge `MERGE_REST` (1.5 s). Nothing holds more
+  than `MERGE_MOST` (5,000).
+- **A big one takes in** (`_bigs`, `held` >= `BIG_TAKES` 27): rested owners of
+  the cells within `BIG_REACH` (5 px) a size, as many a step as its size.
+- **Sizes are whole** (`size_for()`, `MERGE_TIERS` / `MERGE_SIZES`): 3, 9, 27,
+  81, 243, 729, 2,187 and 5,000 inside are 2, 3, 4, 6, 8, 12, 16 and 20 times
+  a slime. `size_x` holds each one's. Drawn by the instance's scale in
+  `_write_buffer()` (the step back divided by it - the shader adds it before
+  the instance transform); a big one is never culled; once there has been one
+  (`_had_big`) every write sends sizes, because an instance draws a
+  different slime each write. **See-through over the player**: a big one
+  whose body (`BODY_HALF`, `BODY_TOP`, `BODY_FOOT` a size) holds the player's
+  point is drawn at `SEE_THROUGH` (0.45). The swarm is under every standing
+  thing (z -1), so the player is never hidden - the slimes at their feet were.
+- **Hit for its size** (`hurt()`): a blow is worth `size_x` times what was
+  dealt **while merging is on**. Health is counted in slimes: `_shed()` keeps
+  `ceil(hp / unit)`, the rest slain (and `my_slain` for your blow), the size
+  drops with the count, and up to `SHED_POPS` (3) small dying slimes are
+  thrown up beside it. Its death is every slime still in it.
+- **It bites harder and further** (`_move_some()`): within `BITE` plus
+  (size - 1) x `BIG_REACH` it counts 1 + (size - 1) x `BIG_TOUCH` (0.5)
+  touches (still capped at `TOUCH_MOST`), and stops pressing that much
+  further out. Its stand-in is chosen first (band 0 in `_place_proxies()`)
+  and its hurtbox grows with it (swarmproxy.gd `set_size()`).
+- **Alone only.** endlessrun.gd `start()` sets `swarm.merging = not
+  shared()`, and `_timed_process()` turns it off when somebody comes in. A
+  party's copies each move their own crowd, so a merge must be the leader's
+  and told - the next step. With merging off a blow on a big one left from
+  before is worth what was dealt, on every copy alike, so it dies on every
+  screen at once. The Crowned's horde and the Testing Ground never merge.
+- **Faster, not slower** - fewer bodies (zz/endless4bench.gd, container,
+  headless, a warrior holding attack, frame medians): alone, stage 15 10.1 ->
+  4.6 ms (3,672 on the map -> 1,849 holding 7,551), stage 25 12.8 -> 6.5 ms
+  (5,000 -> 2,933 holding 18,704, the biggest 2,895); four players with it
+  off, 12.8 ms as before. The run's spawn rate (`SPAWN_RATE` +
+  `SPAWN_RATE_STEP` a stage) is now the pace of the whole horde: the crowd
+  never fills while it merges, so it spawns all the time.
+- **To watch in play**: late stages are tanky - a slime keeps every slime's
+  health (stage 25, 2,837 each: a 2,895 holds about 8 million), and big ones
+  chase onto the player and pile up there.
+
+`_test_slimes_merge()` (testrunner_14).
+
 ### A rattled ball freezes the bumpers, then they thaw (0.176.6)
 
 The owner, 2 Dec, with a video: "bumpers in pinball need to stop bumping

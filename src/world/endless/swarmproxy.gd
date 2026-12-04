@@ -30,6 +30,9 @@ var hp: float = 1.0
 var max_hp: float = 1.0
 var is_dying: bool = false
 var _box: Area2D = null
+# The size of the slime it stands on (swarm.gd SLIMES MERGE): its hurtbox
+# grows with it, so a blow on a big slime's edge lands.
+var size_now: float = 1.0
 
 
 func _init() -> void:
@@ -74,6 +77,11 @@ func stand_on(index: int, at: Vector2) -> void:
 	if swarm != null:
 		hp = float(swarm.hp[index])
 		max_hp = float(swarm.max_hp)
+
+
+func set_size(size: float) -> void:
+	size_now = size
+	_box.scale = Vector2(size, size)
 
 
 func take_damage(amount: float, _element: int = 0) -> void:

@@ -659,3 +659,171 @@ func _test_a_rattled_bumper_freezes() -> void:
 		int(worst[0]) >= 9 and int(worst[1]) <= Run.FREEZE_AFTER + 1, worst)
 	await get_tree().process_frame
 	print("  a rattled ball freezes the bumpers: done")
+
+
+# SLIMES MERGE (0.177.0) - the owner, of the Endless: "slimes merge ... into
+# bigger ones", "x amount of x6 increases to the next one", "a total of 5000
+# that merge into 1 then the merge will stop", and a hit worth its size
+# ("it only get smaller as players are attacking"). Pictured first in his
+# mock-up videos. Alone only for now: a party's copies cannot yet agree on a
+# merge, so with merging off a swarm plays exactly as before.
+func _test_slimes_merge() -> void:
+	section("SLIMES MERGE (0.177.0): two rested slimes in a cell become one; it grows through the sizes, is hit for its size and sheds as it falls")
+	const SwarmScript := preload("res://src/world/endless/swarm.gd")
+	var sizes: Array = []
+	for inside in [1, 2, 3, 8, 9, 27, 80, 81, 243, 729, 2187, 4999, 5000]:
+		sizes.append(int(SwarmScript.size_for(inside)))
+	check("the sizes: 1, 3, 9, 27, 81, 243, 729, 2,187 and 5,000 inside are 1, 2, 3, 4, 6, 8, 12, 16 and 20 times a slime",
+		sizes == [1, 1, 2, 2, 3, 4, 4, 6, 8, 12, 16, 16, 20], sizes)
+	var world := Node2D.new()
+	add_child(world)
+	var swarm: Node2D = SwarmScript.new()
+	swarm.set("arena", Rect2(0, 0, 1600, 1400))
+	world.add_child(swarm)
+	await get_tree().process_frame
+	swarm.set_process(false)
+	swarm.set_physics_process(false)
+	swarm.set("max_hp", 10.0)
+	var far := Vector2(1500, 1300)
+	# ---- off: as before ----
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_put_slimes(swarm, [0, 1], Vector2(400, 400))
+	swarm.set("_clock", 100.0)
+	swarm.call("_step", far, true)
+	check("merging off (a party, the Crowned, the Testing Ground): two rested slimes on one spot stay two",
+		int(swarm.get("alive")) == 2, swarm.get("alive"))
+	# ---- on, but newborn ----
+	swarm.call("clear")
+	swarm.set("merging", true)
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_put_slimes(swarm, [0, 1], Vector2(400, 400))
+	swarm.call("_step", far, true)
+	check("  on: two newborns on one spot do not merge before MERGE_FIRST", int(swarm.get("alive")) == 2)
+	# ---- on, rested ----
+	swarm.set("_clock", float(swarm.get("_clock")) + SwarmScript.MERGE_FIRST)
+	_put_slimes(swarm, [0, 1], Vector2(400, 400))
+	swarm.call("_step", far, true)
+	var held: PackedInt32Array = swarm.get("held")
+	var hp: PackedFloat32Array = swarm.get("hp")
+	var keeper: int = 0 if int((swarm.get("state") as PackedByteArray)[0]) == 1 else 1
+	check("  rested, they become one: one on the map, two inside, both slimes' health",
+		int(swarm.get("alive")) == 1 and held[keeper] == 2 and is_equal_approx(hp[keeper], 20.0),
+		[swarm.get("alive"), held[keeper], hp[keeper]])
+	swarm.call("_step", far, true)
+	check("  and it rests MERGE_REST before it merges again",
+		float((swarm.get("rest") as PackedFloat32Array)[keeper]) > float(swarm.get("_clock")))
+	# ---- a big one: hit for its size, sheds, shrinks ----
+	swarm.call("clear")
+	swarm.call("spawn", 1, Vector2(-9999, -9999))
+	_make_big(swarm, 0, 729, 10.0)
+	swarm.set("slain", 0)
+	swarm.set("my_slain", 0)
+	swarm.call("hurt", 0, 10.0)
+	held = swarm.get("held")
+	var dying: int = 0
+	var states: PackedByteArray = swarm.get("state")
+	for i in int(swarm.get("_high")):
+		if states[i] == 2:
+			dying += 1
+	check("a 729 (12x) hit for one slime's health loses 12: 717 left, 12 slain and yours, drawn 8x now, a few small ones thrown up dying",
+		held[0] == 717 and int(swarm.get("slain")) == 12 and int(swarm.get("my_slain")) == 12
+		and is_equal_approx(float((swarm.get("size_x") as PackedFloat32Array)[0]), 8.0)
+		and dying >= 1 and dying <= SwarmScript.SHED_POPS and int(swarm.get("alive")) == 1,
+		[held[0], swarm.get("slain"), swarm.get("my_slain"), (swarm.get("size_x") as PackedFloat32Array)[0], dying])
+	swarm.call("hurt", 0, 1.0)
+	check("  a blow worth less than a slime (1 x 8 of 10) takes part of one: nothing more slain until a whole one is gone",
+		int((swarm.get("held") as PackedInt32Array)[0]) == 717 and int(swarm.get("slain")) == 12,
+		[(swarm.get("held") as PackedInt32Array)[0], swarm.get("slain")])
+	swarm.call("_write_buffer")
+	var buf: PackedFloat32Array = swarm.get("_buffer")
+	var big_scale: float = 0.0
+	var small_scale: float = 0.0
+	for k in int(swarm.get("drawn")):
+		if is_equal_approx(buf[k * 16 + 3], (swarm.get("px") as PackedFloat32Array)[0]) \
+				and is_equal_approx(buf[k * 16 + 7], (swarm.get("py") as PackedFloat32Array)[0]):
+			big_scale = buf[k * 16]
+		else:
+			small_scale = buf[k * 16 + 5]
+	check("  it is drawn at its size (the instance's scale), a small one dying beside it at 1",
+		is_equal_approx(big_scale, 8.0) and is_equal_approx(small_scale, 1.0), [big_scale, small_scale])
+	swarm.set("slain", 0)
+	swarm.call("hurt", 0, 999999.0)
+	check("  and its death is every slime still inside it", int(swarm.get("slain")) == 717 and int(swarm.get("alive")) == 0,
+		swarm.get("slain"))
+	# ---- the most, and taking in ----
+	swarm.call("clear")
+	swarm.call("spawn", 2, Vector2(-9999, -9999))
+	_make_big(swarm, 0, 4000, 10.0)
+	_make_big(swarm, 1, 1500, 10.0)
+	check("nothing holds more than MERGE_MOST (5,000, the boss): 4,000 and 1,500 do not merge",
+		not bool(swarm.call("merge_slimes", 0, 1)) and int(swarm.get("alive")) == 2)
+	swarm.call("clear")
+	swarm.call("spawn", 4, Vector2(-9999, -9999))
+	_make_big(swarm, 0, 81, 10.0)
+	_put_slimes(swarm, [0], Vector2(800, 700))
+	_put_slimes(swarm, [1], Vector2(800 + 24, 700))
+	_put_slimes(swarm, [2], Vector2(800 - 10, 700 + 20))
+	_put_slimes(swarm, [3], Vector2(800 + 200, 700))
+	swarm.set("_clock", float(swarm.get("_clock")) + SwarmScript.MERGE_FIRST + 1.0)
+	var rests: PackedFloat32Array = swarm.get("rest")
+	rests[0] = 0.0
+	swarm.set("rest", rests)
+	swarm.call("_step", far, true)
+	check("  a big one (27 or more) takes in rested slimes round it, in other cells, not one far off",
+		int((swarm.get("held") as PackedInt32Array)[0]) == 83 and int(swarm.get("alive")) == 2,
+		[(swarm.get("held") as PackedInt32Array)[0], swarm.get("alive")])
+	# ---- merging off again: a big one left is hit as it was dealt ----
+	swarm.set("merging", false)
+	swarm.set("slain", 0)
+	var hp_was: float = (swarm.get("hp") as PackedFloat32Array)[0]
+	swarm.call("hurt", 0, 10.0)
+	check("  with merging off a blow on a big one is worth what was dealt (every party copy takes it alike)",
+		is_equal_approx((swarm.get("hp") as PackedFloat32Array)[0], hp_was - 10.0), [hp_was, (swarm.get("hp") as PackedFloat32Array)[0]])
+	# ---- the stand-in's hurtbox grows ----
+	const ProxyScript := preload("res://src/world/endless/swarmproxy.gd")
+	var proxy: Node2D = ProxyScript.new()
+	world.add_child(proxy)
+	proxy.call("set_size", 6.0)
+	check("a stand-in on a big one has a hurtbox its size",
+		(proxy.get("_box") as Node2D).scale == Vector2(6, 6) and is_equal_approx(float(proxy.get("size_now")), 6.0))
+	world.queue_free()
+	await get_tree().process_frame
+	# ---- the run: alone only ----
+	var run_code: String = _code_src("res://src/world/endless/endlessrun.gd")
+	check("the run merges alone and never in a party: on at its start as not shared(), off once somebody comes in",
+		_func_body(run_code, "func start(").contains("swarm.set(\"merging\", not shared())")
+		and _func_body(run_code, "func _timed_process(").contains("swarm.set(\"merging\", false)"))
+	print("  slimes merge: done")
+
+
+func _put_slimes(swarm: Node2D, slots: Array, at: Vector2) -> void:
+	var px: PackedFloat32Array = swarm.get("px")
+	var py: PackedFloat32Array = swarm.get("py")
+	var bx: PackedFloat32Array = swarm.get("bx")
+	var by: PackedFloat32Array = swarm.get("by")
+	for i in slots:
+		px[i] = at.x
+		py[i] = at.y
+		bx[i] = at.x
+		by[i] = at.y
+	swarm.set("px", px)
+	swarm.set("py", py)
+	swarm.set("bx", bx)
+	swarm.set("by", by)
+
+
+func _make_big(swarm: Node2D, i: int, inside: int, one: float) -> void:
+	"""Slot `i` as a slime of `inside`, each `one` health, at full health."""
+	var held: PackedInt32Array = swarm.get("held")
+	var unit: PackedFloat32Array = swarm.get("unit")
+	var hp: PackedFloat32Array = swarm.get("hp")
+	var grown: PackedFloat32Array = swarm.get("size_x")
+	held[i] = inside
+	unit[i] = one
+	hp[i] = one * float(inside)
+	grown[i] = (load("res://src/world/endless/swarm.gd") as GDScript).size_for(inside)
+	swarm.set("held", held)
+	swarm.set("unit", unit)
+	swarm.set("hp", hp)
+	swarm.set("size_x", grown)
+	swarm.set("_had_big", true)

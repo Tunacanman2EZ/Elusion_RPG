@@ -633,6 +633,10 @@ func _timed_process(delta: float) -> void:
 				_clear_arena()
 		return
 	elapsed += delta
+	# Somebody came into a run begun alone: no more merging (swarm.gd SLIMES
+	# MERGE - a party's copies cannot yet agree on one).
+	if shared() and bool(swarm.get("merging")):
+		swarm.set("merging", false)
 	# Every game, leader or not: a follower's is told in its "me".
 	var frame_usec: int = Time.get_ticks_usec()
 	if _last_frame_usec > 0 and not _slow_on_purpose():
@@ -890,6 +894,8 @@ func start() -> void:
 	players = int(party.call("members")) if party != null and shared() else 1
 	swarm.set("slain", 0)
 	swarm.set("my_slain", 0)
+	# SLIMES MERGE (0.177.0): a run alone only, for now (swarm.gd).
+	swarm.set("merging", not shared())
 	_set_door(false)
 	_enter_stage(1)
 	Audio.play("teleport")

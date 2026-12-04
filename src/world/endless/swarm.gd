@@ -245,6 +245,60 @@ const BANDS := 6
 # A mark in _seen, _taken or _share_seen is a sort's, a step's or a search's
 # number; past this they start again from 1, the arrays cleared once.
 const MARK_WRAP := 1 << 30
+# SLIMES MERGE (0.177.0). The owner, of the Endless: "slimes merge ... leave
+# a crowd alone and it merges into bigger slimes", "x amount of x6 increases
+# to the next one", "a total of 5000 that merge into 1 then the merge will
+# stop", and "it only get smaller as players are attacking" (pictured first:
+# slime_merge_mockup.mp4, slime_ladder_mockup.mp4,
+# slimes_5000_boss_mockup.mp4). With `merging` on, two rested slimes in one
+# CELL become one: the bigger keeps its place, `held` is how many slimes
+# are inside, and its health is all of theirs. Its size comes from that
+# (MERGE_TIERS, MERGE_SIZES - whole sizes, so the pixels stay sharp), and a
+# slime of three sizes up or more (`_bigs`) also takes in rested slimes
+# round it. A merged slime is ONE on the map (`alive` counts bodies), so the
+# crowd fills again behind it: what costs a frame is bodies, and merging
+# keeps them down while the slimes inside climb past RUN_MOST.
+#   - A newborn rests MERGE_FIRST before it can merge, and every merge rests
+#     MERGE_REST, so a crowd builds up over seconds, not at once.
+#   - Nothing holds more than MERGE_MOST: the boss.
+#   - A hit on one is worth its size (hurt()): a blow that kills a small
+#     slime knocks a 12x's worth of twelve off it (the owner chose "hit x
+#     size"). Its health is counted in slimes (`unit`, one slime's full
+#     health), so as it falls it sheds what it has lost (_shed()) - each
+#     counted slain - and shrinks through the sizes, throwing up to
+#     SHED_POPS small dying slimes beside it.
+#   - It bites harder (BIG_TOUCH) and from further (its size).
+#   - ALONE ONLY, FOR NOW: endlessrun.gd switches it on for a run nobody else
+#     shares. In a party each game moves its own copy of the crowd, so a merge
+#     has to be the leader's and told (the next step); until then a party's
+#     swarm never merges and plays exactly as before. The Crowned's horde and
+#     the Testing Ground leave it off.
+const MERGE_TIERS := [1, 3, 9, 27, 81, 243, 729, 2187, 5000]
+const MERGE_SIZES := [1, 2, 3, 4, 6, 8, 12, 16, 20]
+const MERGE_MOST := 5000
+const MERGE_FIRST := 6.0
+const MERGE_REST := 1.5
+# Merges found in one step at the most (pairs in a cell), and taken in by one
+# big slime in one step at the most (as many as its size).
+const MERGE_A_STEP := 64
+# A big slime's bite: one more touch for each BIG_TOUCH of a size over 1
+# (a 12x bites as 6.5 slimes would).
+const BIG_TOUCH := 0.5
+# How far a size's picture reaches from its middle, px a size (a small slime
+# is about 10 px wide at DRAW_SCALE).
+const BIG_REACH := 5.0
+# Small dying slimes thrown up beside a big one as it sheds, at most a blow.
+const SHED_POPS := 3
+# A slime this many inside (three sizes up) takes in rested ones round it.
+const BIG_TAKES := 27
+# A big one over this game's player is drawn see-through, this much of it:
+# the player stands behind a 12x's picture (12 x 28 px tall) whenever it is
+# south of them. Over them means within its body - BODY_HALF either side,
+# BODY_TOP up and BODY_FOOT down, px a size - not its whole 48 px cell.
+const SEE_THROUGH := 0.45
+const BODY_HALF := 10.0
+const BODY_TOP := 22.0
+const BODY_FOOT := 2.0
 
 # Floor it may stand on, and rectangles it must stay out of (the corridor).
 var arena: Rect2 = Rect2(0, 0, 1024, 768)
@@ -421,6 +475,19 @@ var stand_slack: float = 0.0
 var proxies_a_tick: int = 0
 const PHONE_STAND_SLACK := 3.0
 var _rng := RandomNumberGenerator.new()
+# SLIMES MERGE (0.177.0): on for a run alone (endlessrun.gd).
+var merging: bool = false
+var held := PackedInt32Array()      # slimes inside; 1 for a plain one
+var unit := PackedFloat32Array()    # one slime's full health, inside it
+var rest := PackedFloat32Array()    # it may merge again from this clock
+var size_x := PackedFloat32Array()  # its size, times a slime (MERGE_SIZES); 1 plain
+var _clock: float = 0.0
+var _m_stamp := PackedInt32Array()  # a cell's step number, when it has an owner
+var _m_owner := PackedInt32Array()  # the first rested slime in the cell this step
+var _pairs := PackedInt32Array()
+var _bigs := PackedInt32Array()
+# Ever a big one in this node's life: from then on every write sends sizes.
+var _had_big: bool = false
 # The party's other players this step, those on the arena's floor (`others`).
 var _others_now := PackedVector2Array()
 
@@ -460,6 +527,10 @@ func _init() -> void:
 	_share.resize(MOST)
 	_share_seen.resize(MOST)
 	_share_list.resize(MOST)
+	held.resize(MOST)
+	unit.resize(MOST)
+	rest.resize(MOST)
+	size_x.resize(MOST)
 	_buffer = still_parts(MOST)
 
 
@@ -582,6 +653,9 @@ func set_arena(rect: Rect2) -> void:
 	_grid.resize(_gw * _gh)
 	_sum_x.resize(_gw * _gh)
 	_sum_y.resize(_gw * _gh)
+	_m_stamp.resize(_gw * _gh)
+	_m_stamp.fill(0)
+	_m_owner.resize(_gw * _gh)
 
 
 func clear() -> void:
@@ -700,6 +774,10 @@ func _place(i: int, spot: Vector2, sway: float, number: int, health: float, land
 	hue[i] = Element.hue_for(land)
 	gen[i] = number
 	elem[i] = land
+	held[i] = 1
+	unit[i] = health
+	rest[i] = _clock + MERGE_FIRST
+	size_x[i] = 1.0
 	alive += 1
 
 
@@ -743,9 +821,17 @@ func hurt(i: int, amount: float) -> void:
 	if i < 0 or i >= _high or state[i] != 1:
 		return
 	var dealt: int = maxi(1, roundi(amount))
-	var died: bool = _take(i, float(dealt))
+	# Worth its size on a merged one (SLIMES MERGE); 1 on any other, and on
+	# every slime once merging is off - a party's copies all take a blow as
+	# it was dealt, so a big one left from before somebody joined dies on
+	# every copy at once.
+	var inside: int = held[i]
+	var worth: float = size_x[i] if merging else 1.0
+	var died: bool = _take(i, float(dealt) * worth)
 	if died:
-		my_slain += 1
+		my_slain += inside
+	elif held[i] < inside:
+		my_slain += inside - held[i]
 	struck.emit(i, gen[i], dealt, died)
 
 
@@ -762,13 +848,51 @@ func _take(i: int, amount: float) -> bool:
 	hp[i] -= amount
 	flash[i] = FLASH_SECONDS
 	if hp[i] > 0.0:
+		if held[i] > 1:
+			_shed(i)
 		return false
 	state[i] = 2
 	timer[i] = 0.0
 	alive -= 1
-	slain += 1
+	slain += held[i]
 	killed.emit(Vector2(px[i], py[i]))
 	return true
+
+
+func _shed(i: int) -> void:
+	"""A merged slime that has lost health keeps as many slimes as it has
+	health for (one `unit` each, a part of one counting whole): the rest are
+	slain, it shrinks to its new size, and up to SHED_POPS small dying
+	slimes are thrown up beside it (SLIMES MERGE)."""
+	var left: int = clampi(ceili(hp[i] / maxf(unit[i], 0.001)), 1, held[i])
+	var lost: int = held[i] - left
+	if lost <= 0:
+		return
+	held[i] = left
+	slain += lost
+	size_x[i] = size_for(left)
+	var reach: float = BIG_REACH * size_x[i] + 6.0
+	for n in mini(lost, SHED_POPS):
+		var slots: PackedInt32Array = take_slots(1)
+		if slots.is_empty():
+			break
+		var j: int = slots[0]
+		var way: float = _rng.randf() * TAU
+		var spot := Vector2(px[i] + cos(way) * reach, py[i] + sin(way) * reach * 0.6)
+		_place(j, spot.clamp(arena.position, arena.end), _rng.randf(), gen[i], unit[i], elem[i])
+		hue[j] = hue[i]
+		state[j] = 2
+		timer[j] = 0.0
+		alive -= 1
+
+
+static func size_for(inside: int) -> float:
+	"""The size a slime of `inside` slimes is drawn at (MERGE_TIERS)."""
+	var size: int = 1
+	for k in MERGE_TIERS.size():
+		if inside >= int(MERGE_TIERS[k]):
+			size = int(MERGE_SIZES[k])
+	return float(size)
 
 
 # Each slime a game walking in is sent: slot, batch, health, x, y, land.
@@ -948,6 +1072,7 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 	"""A step's start: the grid and the near ones counted, once, for every
 	part of the move that follows (_move_some())."""
 	_step_n += 1
+	_clock += step_seconds
 	_st_steer = 1.0 - pow(1.0 - STEER, step_seconds / STEP)
 	_st_in_turns = is_inside_tree() and get_viewport().get_camera_2d() != null
 	_st_target = target
@@ -980,6 +1105,11 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 	var hx: float = tx - ROOM_REACH
 	var hy: float = ty - ROOM_REACH
 	var reach2: float = ROOM_REACH * ROOM_REACH
+	var merge_on: bool = merging
+	var now: float = _clock
+	var stamp: int = _step_n
+	_pairs.clear()
+	_bigs.clear()
 	for i in _high:
 		if state[i] == 1:
 			var x: float = px[i]
@@ -990,6 +1120,17 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 			_grid[c] += 1
 			_sum_x[c] += x
 			_sum_y[c] += y
+			# SLIMES MERGE: the first rested slime in a cell owns it this step;
+			# the next rested one there merges with it.
+			if merge_on and rest[i] <= now:
+				if _m_stamp[c] != stamp:
+					_m_stamp[c] = stamp
+					_m_owner[c] = i
+				elif _pairs.size() < MERGE_A_STEP * 2:
+					_pairs.append(_m_owner[c])
+					_pairs.append(i)
+				if held[i] >= BIG_TAKES:
+					_bigs.append(i)
 			var nx0: float = x - tx
 			var ny0: float = y - ty
 			if nx0 * nx0 + ny0 * ny0 <= reach2:
@@ -1023,6 +1164,72 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 		_kx1 = maxf(_kx1, grown.end.x + 1.0)
 		_ky0 = minf(_ky0, grown.position.y - 1.0)
 		_ky1 = maxf(_ky1, grown.end.y + 1.0)
+	if merge_on:
+		_merge_found(stamp)
+
+
+func _merge_found(stamp: int) -> void:
+	"""The merges _begin_step() found: each pair in a cell, then each big
+	slime taking in the rested owners of the cells round it, as many as its
+	size (SLIMES MERGE)."""
+	for k in range(0, _pairs.size(), 2):
+		merge_slimes(_pairs[k], _pairs[k + 1])
+	var gw: int = _gw
+	var gh: int = _gh
+	var ox: float = arena.position.x
+	var oy: float = arena.position.y
+	for b in _bigs:
+		if state[b] != 1:
+			continue
+		var reach: float = BIG_REACH * size_x[b] + 4.0
+		var cells: int = int(ceil(reach / CELL))
+		var cx: int = clampi(int((px[b] - ox) / CELL), 0, gw - 1)
+		var cy: int = clampi(int((py[b] - oy) / CELL), 0, gh - 1)
+		var took: int = 0
+		var most: int = int(size_x[b])
+		for row in range(maxi(0, cy - cells), mini(gh, cy + cells + 1)):
+			for col in range(maxi(0, cx - cells), mini(gw, cx + cells + 1)):
+				var c: int = row * gw + col
+				if _m_stamp[c] != stamp or took >= most:
+					continue
+				var j: int = _m_owner[c]
+				if j == b or state[j] != 1:
+					continue
+				var dx: float = px[j] - px[b]
+				var dy: float = py[j] - py[b]
+				if dx * dx + dy * dy <= reach * reach and merge_slimes(b, j):
+					took += 1
+
+
+func merge_slimes(a: int, b: int) -> bool:
+	"""Slimes `a` and `b` become one: the one with more inside keeps its
+	place, colour and number, and takes the other's slimes and health. Both
+	rest MERGE_REST. False when either is gone or the two would hold more
+	than MERGE_MOST."""
+	if a == b or a < 0 or b < 0 or a >= _high or b >= _high or state[a] != 1 or state[b] != 1:
+		return false
+	if held[a] + held[b] > MERGE_MOST:
+		return false
+	if held[b] > held[a]:
+		var swap: int = a
+		a = b
+		b = swap
+	var ca: int = held[a]
+	var cb: int = held[b]
+	var size_was: float = size_x[a]
+	unit[a] = (unit[a] * float(ca) + unit[b] * float(cb)) / float(ca + cb)
+	held[a] = ca + cb
+	hp[a] += hp[b]
+	size_x[a] = size_for(ca + cb)
+	rest[a] = _clock + MERGE_REST
+	if size_x[a] > size_was:
+		flash[a] = FLASH_SECONDS
+	if size_x[a] > 1.0:
+		_had_big = true
+	state[b] = 0
+	_free.append(b)
+	alive -= 1
+	return true
 
 
 func _move_some(count: int) -> void:
@@ -1060,6 +1267,7 @@ func _move_some(count: int) -> void:
 	var n_others: int = others_now.size()
 	var sway: float = _st_sway
 	var last_row: int = gh1 * gw
+	var had_big: bool = _had_big
 	for i in range(from, to):
 		var s: int = state[i]
 		if s == 0:
@@ -1109,11 +1317,14 @@ func _move_some(count: int) -> void:
 		var here: int = _grid[c]
 		var against: bool = false
 		if best < INF:
+			# A big one (SLIMES MERGE) reaches further, and bites as more.
+			var big: float = size_x[i] - 1.0 if had_big else 0.0
+			var further: float = big * BIG_REACH
 			# Only this game's player is hurt here (each by their own copy):
 			# by every slime within BITE of them, the second rank too.
-			if mine and d <= BITE:
-				touching += 1
-			if d <= TOUCH:
+			if mine and d <= BITE + further:
+				touching += 1 + int(big * BIG_TOUCH)
+			if d <= TOUCH + further:
 				against = true
 			elif d > 0.001:
 				# A little sideways wander, its own and slow, so a crowd does
@@ -1288,12 +1499,19 @@ func _write_buffer() -> void:
 	var vx1: float = view.end.x
 	var vy1: float = view.end.y
 	var written: int = 0
+	# SLIMES MERGE: once there has been a big one, every write sends each
+	# instance's size (an instance draws a different slime from write to
+	# write), and the step back is in its own size's pixels.
+	var sized: bool = _had_big
+	var see: Vector2 = _st_target
+	var seeing: bool = _st_chasing
 	for k in n:
 		var i: int = order[k]
 		var y: float = py[i]
 		var x: float = px[i]
 		if cull and (x < vx0 or x > vx1 or y < vy0 or y > vy1):
-			continue
+			if not sized or size_x[i] <= 1.0:
+				continue
 		if to_front and not (y < line):
 			to_front = false
 			in_front = written
@@ -1308,8 +1526,20 @@ func _write_buffer() -> void:
 		else:
 			buf[at + 8] = 0.0
 			buf[at + 9] = clampf(timer[i] / DYING_SECONDS, 0.01, 1.0)
-		buf[at + 12] = bx[i] - x
-		buf[at + 13] = by[i] - y
+		if sized:
+			var g: float = size_x[i]
+			buf[at] = g
+			buf[at + 5] = g
+			buf[at + 12] = (bx[i] - x) / g
+			buf[at + 13] = (by[i] - y) / g
+			var shown: float = 1.0
+			if g > 1.0 and seeing and absf(see.x - x) < BODY_HALF * g \
+					and see.y > y - BODY_TOP * g and see.y < y + BODY_FOOT * g:
+				shown = SEE_THROUGH
+			buf[at + 11] = shown
+		else:
+			buf[at + 12] = bx[i] - x
+			buf[at + 13] = by[i] - y
 		buf[at + 14] = float(facing[i]) + phase[i] * 0.99
 		buf[at + 15] = hue[i]
 		at += 16
@@ -1451,7 +1681,9 @@ func _place_proxies() -> void:
 			if d2 > reach2:
 				continue
 			# Onto the end of its band's list, so each band keeps slot order.
-			var band: int = mini(BANDS - 1, int(sqrt(d2) / band_size))
+			# A big one (SLIMES MERGE) is in the first band: its body may be
+			# on the player while its middle is further than the small ones'.
+			var band: int = 0 if size_x[i] > 1.0 else mini(BANDS - 1, int(sqrt(d2) / band_size))
 			_band_next[i] = -1
 			var last: int = _band_tail[band]
 			if last < 0:
@@ -1629,6 +1861,7 @@ func _move_proxies() -> void:
 	var held_n: int = _held.size()
 	var top: float = max_hp
 	var slack2: float = stand_slack * stand_slack
+	var sized: bool = _had_big
 	for p in _proxies.size():
 		var i: int = _held[p] if p < held_n else -1
 		if i >= 0 and state[i] == 1:
@@ -1641,6 +1874,8 @@ func _move_proxies() -> void:
 				proxy.max_hp = top
 			else:
 				proxy.stand_on(i, at)
+			if sized and proxy.size_now != size_x[i]:
+				proxy.set_size(size_x[i])
 			_shown[p] = i
 		elif _shown[p] != -1:
 			(_proxies[p] as SwarmProxy).stand_on(-1, Vector2.ZERO)
