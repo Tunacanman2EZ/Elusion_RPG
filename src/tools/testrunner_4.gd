@@ -3889,7 +3889,7 @@ func _test_the_mage_spell_effects() -> void:
 		and mark.get_node_or_null(^"twinkles") is _FxEmitterCode, [mark, pale])
 	check("  and it melts: it fades and draws in over the last part of Blast.MARK_SECONDS",
 		_func_body(_code_src("res://src/projectiles/blast.gd"), "func _leave_mark(").contains(
-			"t.parallel().tween_property(mark, \"scale\", Vector2(0.7, 0.7), MARK_SECONDS * 0.4)"))
+			"t.parallel().tween_property(mark, \"scale\", Vector2(0.7, 0.7) * grown, MARK_SECONDS * 0.4)"))
 	check("a disc's colours are part of what it is cached as - one size in two colours is two textures",
 		Blast.disc_texture(9, Color.RED, Color.RED) != Blast.disc_texture(9, Color.BLUE, Color.BLUE))
 	arena.queue_free()

@@ -36,7 +36,13 @@
 #   attack_action() → the cast. mage used to poll right-click privately; that
 #   copy is gone, because attack_action() IS the cast and the shared path lands
 #   on exactly the spell the private poll was reaching for.
+# - since 0.181.0 the press STARTS A CHARGE (THE CHARGED STALAGMITE, below)
+#   and letting go casts it; with the Meteorite it is still the meteor, at
+#   once. Right-click is THE CHAIN (below), every staff.
 extends "res://src/characters/player.gd"
+
+const CircleLasers := preload("res://src/projectiles/circlelasers.gd")
+const ChainLightning := preload("res://src/projectiles/chainlightning.gd")
 
 # This class's stat curve. See ClassData — hp_base and friends used to be
 # literals in _set_stat_curve() below, which meant the server knew your level
@@ -91,6 +97,8 @@ const TRIPLE_EVERY := 3
 const TRIPLE_SPIKES := 3
 const TRIPLE_REACH := 110.0
 const TRIPLE_SPREAD := 44.0
+# The most shapes the aim's query brings back (spike_marks()).
+const SPIKE_QUERY_MOST := 512
 
 # THE CRITICAL SPIKE (0.71.0): one cast in five (CRIT_CHANCE) hits CRIT_MULT
 # times as hard and drops the third cast's three spikes too. It comes down
@@ -104,6 +112,83 @@ const CRIT_CHANCE := 0.2
 const CRIT_MULT := 2.0
 # This mage's chance, CRIT_CHANCE unless a test pins it (0 never, 1 always).
 var crit_chance: float = CRIT_CHANCE
+
+# THE CHARGED STALAGMITE (0.181.0). The owner: "mage is the weakest character",
+# and of the stalagmite, "6 with a bar that shows charge, crit is fine". The
+# attack held fills a bar under the mage (only while no cast is cooling down),
+# and letting go casts by how far it got:
+#   a tap, under CHARGE_LANCE: the spike, as it always was (the third cast's
+#     three, the critical's three);
+#   CHARGE_LANCE: THE ICE LANCE - LANCE_SPIKES spikes in a line toward where
+#     it was aimed, from LANCE_START out, LANCE_GAP apart, one after another
+#     LANCE_STEP apart; one spike a monster, as a cast's spikes share;
+#   CHARGE_FULL: CIRCLE LASERS (circlelasers.gd) - "this 1", rings of light
+#     bursting out of where it was aimed, each ring a hit.
+# Each its own mana (CAST_MANA); let go short of the mana for one, the one
+# below it. Both times are hastened, as the cooldown is - the server's bound
+# (gamedata.combat_bounds()) reads the lasers' rate as RINGS a cooldown plus
+# a full charge. The crit rolls for each, as for the spike. With the
+# Meteorite nothing charges: the meteor falls at the press, as before.
+const CAST_TAP := 0
+const CAST_LANCE := 1
+const CAST_LASERS := 2
+const CHARGE_LANCE := 0.45
+const CHARGE_FULL := 1.0
+const LANCE_MANA := 30
+const LASERS_MANA := 45
+const LANCE_SPIKES := 6
+const LANCE_START := 30.0
+const LANCE_GAP := 26.0
+const LANCE_STEP := 0.05
+# The bar: shown once a hold is longer than a tap, under the robe's hem.
+const CHARGE_SHOWN_AFTER := 0.12
+const BAR_WIDTH := 24.0
+const BAR_HEIGHT := 3.0
+const BAR_BELOW := 5.0
+const BAR_BACK := Color(0.05, 0.07, 0.12, 0.7)
+const BAR_FROST := Color(0.55, 0.85, 1.0, 1.0)
+const BAR_LANCE := Color(0.85, 0.95, 1.0, 1.0)
+const BAR_FULL := Color(1.0, 0.85, 0.35, 1.0)
+
+# Whether the attack is held for a charge, and for how long it has filled.
+var charging: bool = false
+var charge_held: float = 0.0
+var _charge_bar: Node2D = null
+
+# THE CHAIN (0.181.0). The owner: "so mage I think I want chain lightning
+# 10% chance to rain lightning down that travels up to 8 enemies in different
+# directions 1% chance to summon giant meteor". Right-click (the touch pad's
+# Chain), every staff: from the staff to the monster nearest where it was
+# aimed, then on to the next nearest, ChainLightning.JUMPS times, each once -
+# CHAIN_FIRST of a cast on the first and CHAIN_FALLOFF less a jump. Once in
+# CHAIN_COOLDOWN, for CHAIN_MANA. Nothing near where it was aimed: nothing
+# spent, and it says so.
+# WITH THE METEORITE ("for the mythic weapon this is the fun part"), a
+# right-click rolls: one in a hundred (GIANT_CHANCE, the owner panel's "Always
+# roll the 1%") THE GIANT METEOR - the stone GIANT_MULT casts hard, three times
+# the size (meteor.gd); else one in ten (RAIN_CHANCE, "Always roll the 10%")
+# THE RAIN - bolts down out of the sky onto the first monster, RAIN_FIRST of a
+# cast, and on to the nearest in each of eight directions, RAIN_EACH each
+# (ChainLightning.rain_targets()).
+const CHAIN_COOLDOWN := 3.0
+const CHAIN_MANA := 30
+const CHAIN_FIRST := 1.5
+const CHAIN_FALLOFF := 0.8
+const CHAIN_MAGIC_XP := 5
+# A finger on the Chain button: the monster nearest the feet (or where it was
+# dragged) within this, not the cursor's SEEK.
+const CHAIN_TOUCH_SEEK := 150.0
+const CHAIN_TOUCH_REACH := 160.0
+const RAIN_CHANCE := 0.10
+const RAIN_FIRST := 2.0
+const RAIN_EACH := 1.0
+const GIANT_CHANCE := 0.01
+const GIANT_MULT := 8.0
+var chain_cooldown_left: float = 0.0
+# The rolls' chances, RAIN_CHANCE and GIANT_CHANCE unless a test pins them.
+var rain_chance: float = RAIN_CHANCE
+var giant_chance: float = GIANT_CHANCE
+var _right_was_down: bool = false
 
 # mana drained per stalagmite cast
 #
@@ -195,6 +280,21 @@ func _ready() -> void:
 
 	# THE AIM RING (player.gd, 0.33.0): "meant mage and tank just aim ring".
 	_add_aim_ring()
+	_add_charge_bar()
+
+
+func _add_charge_bar() -> void:
+	"""THE CHARGED STALAGMITE's bar: drawn in code under the mage, over the
+	floor and everything standing on it."""
+	if _charge_bar != null:
+		return
+	_charge_bar = Node2D.new()
+	_charge_bar.name = "chargebar"
+	_charge_bar.z_as_relative = false
+	_charge_bar.z_index = 4
+	_charge_bar.visible = false
+	_charge_bar.draw.connect(_draw_charge_bar)
+	add_child(_charge_bar)
 
 
 func aim_ring_feet() -> Vector2:
@@ -219,6 +319,13 @@ func _physics_process(delta: float) -> void:
 	# The ball points at where the next spell comes down: the cursor, for the
 	# stalagmite and the meteor alike.
 	_point_aim_ring_at(aim_point())
+	_charge_tick(delta)
+	# THE CHAIN: right-click, or the touch pad's Chain let go - at the feet, or
+	# where it was dragged.
+	var touched: bool = TouchControls.skill_fired
+	_chain_click(delta, right_click_held() or touched,
+		TouchControls.skill_point(self, TouchControls.skill_fired_drag) if touched else aim_point(),
+		CHAIN_TOUCH_SEEK if touched else ChainLightning.SEEK)
 
 
 # =============================================================================
@@ -240,8 +347,18 @@ func attack_period() -> float:
 
 
 func touch_attack_repeats() -> bool:
-	"""THE TOUCH PAD'S ATTACK, HELD (touchcontrols.gd): cast after cast."""
-	return true
+	"""THE TOUCH PAD'S ATTACK, HELD (touchcontrols.gd): cast after cast with
+	the Meteorite. Since 0.181.0 the stalagmite's hold is a charge, not a
+	repeat (THE CHARGED STALAGMITE), so a held button stays held."""
+	return equipped_weapon_attack() == ItemData.WeaponAttack.METEOR
+
+
+func touch_skill_name() -> String:
+	return "Chain"
+
+
+func touch_skill_reach() -> float:
+	return CHAIN_TOUCH_REACH
 
 
 func touch_attack_ready() -> bool:
@@ -255,23 +372,125 @@ func touch_attack_ready() -> bool:
 func attack_action() -> void:
 	# OVERRIDE: mage's spacebar attack IS the stalagmite drop spell.
 	# parent's _physics_process calls this when player presses attack action.
-	# we delegate to the cast function so the spell fires from either input.
-	_cast_stalagmite_drop()
+	# With the Meteorite it casts at once; otherwise it starts THE CHARGED
+	# STALAGMITE's charge, which _charge_tick() casts when the attack is let go.
+	if equipped_weapon_attack() == ItemData.WeaponAttack.METEOR:
+		_cast_stalagmite_drop()
+		return
+	if charging:
+		return
+	charging = true
+	charge_held = 0.0
+
+
+# =============================================================================
+# THE CHARGED STALAGMITE (0.181.0) - see the constants
+# =============================================================================
+
+func charge_power(held: float) -> int:
+	"""Which cast a charge of `held` seconds lets go: CAST_TAP, CAST_LANCE or
+	CAST_LASERS, each threshold hastened."""
+	if held >= hasten(CHARGE_FULL):
+		return CAST_LASERS
+	if held >= hasten(CHARGE_LANCE):
+		return CAST_LANCE
+	return CAST_TAP
+
+
+func cast_mana(power: int) -> int:
+	if power == CAST_LASERS:
+		return LASERS_MANA
+	if power == CAST_LANCE:
+		return LANCE_MANA
+	return spell_mana_cost
+
+
+func attack_held() -> bool:
+	"""The attack still held: the key, a left click no window took, or the
+	touch pad's Attack (which holds the key's action)."""
+	return Input.is_action_pressed("attack") or left_click_attack_held()
+
+
+func _charge_tick(delta: float, held: Variant = null) -> int:
+	"""One tick of a charge: filling while held (and no cast cooling down),
+	cast when let go. Returns the cast let go (CAST_*), or -1. The suite
+	passes `held`."""
+	if not charging:
+		_show_charge(false)
+		return -1
+	if is_dying or GameState.loading_screen or equipped_weapon_attack() == ItemData.WeaponAttack.METEOR:
+		drop_charge()
+		return -1
+	var still: bool = bool(held) if held != null else attack_held()
+	if still:
+		if not is_casting and effects_let_attack():
+			charge_held = minf(charge_held + delta, hasten(CHARGE_FULL))
+		_show_charge(charge_held >= CHARGE_SHOWN_AFTER)
+		return -1
+	# LET GO: the cast it reached - unless the last is still cooling down (a
+	# press then never cast anything) or the mage is frozen.
+	var power: int = charge_power(charge_held)
+	drop_charge()
+	if is_casting or not effects_let_attack():
+		return -1
+	# Short of the mana for it, the one below that the mana pays for.
+	while power > CAST_TAP and mana < cast_mana(power):
+		power -= 1
+	_cast_stalagmite_drop(power)
+	return power
+
+
+func drop_charge() -> void:
+	charging = false
+	charge_held = 0.0
+	_show_charge(false)
+
+
+func _show_charge(on: bool) -> void:
+	if _charge_bar == null:
+		return
+	_charge_bar.visible = on
+	if on:
+		_charge_bar.queue_redraw()
+
+
+func _draw_charge_bar() -> void:
+	# Frost to the lance's mark, paler to the full, gold and pulsing there; a
+	# notch at the lance's mark.
+	var full: float = hasten(CHARGE_FULL)
+	var share: float = clampf(charge_held / full, 0.0, 1.0)
+	var left: float = -round(BAR_WIDTH * 0.5)
+	var top: float = BAR_BELOW
+	_charge_bar.draw_rect(Rect2(left - 1.0, top - 1.0, BAR_WIDTH + 2.0, BAR_HEIGHT + 2.0), BAR_BACK)
+	var fill: Color = BAR_FROST
+	match charge_power(charge_held):
+		CAST_LANCE:
+			fill = BAR_LANCE
+		CAST_LASERS:
+			fill = BAR_FULL.lerp(Color.WHITE, 0.35 + 0.35 * sin(Time.get_ticks_msec() * 0.012))
+	_charge_bar.draw_rect(Rect2(left, top, round(BAR_WIDTH * share), BAR_HEIGHT), fill)
+	var notch: float = left + round(BAR_WIDTH * hasten(CHARGE_LANCE) / full)
+	_charge_bar.draw_rect(Rect2(notch, top - 1.0, 1.0, BAR_HEIGHT + 2.0), Color(1, 1, 1, 0.8))
 
 
 # =============================================================================
 # STALAGMITE CAST
 # =============================================================================
 
-func _cast_stalagmite_drop() -> void:
-	# The cast. Reached from attack_action(), which both spacebar and
-	# right-click dispatch to. Validates state, deducts mana, plays the
-	# animation, spawns the spell at the cursor, then holds the cooldown.
+func _cast_stalagmite_drop(power: int = CAST_TAP) -> void:
+	# The cast. Reached from attack_action() (the Meteorite) and from a charge
+	# let go (_charge_tick(), with how far it got). Validates state, deducts
+	# mana, plays the animation, spawns the spell at the cursor, then holds
+	# the cooldown.
 
 	# guards: already casting, not enough mana, missing scene reference
 	if is_casting:
 		return
-	if mana < spell_mana_cost:
+	var meteor: bool = equipped_weapon_attack() == ItemData.WeaponAttack.METEOR
+	if meteor:
+		power = CAST_TAP
+	var cost: int = cast_mana(power)
+	if mana < cost:
 		# THE ONE THAT MOST NEEDED THE COOLDOWN IN show_notice(). Attack is
 		# held down, not tapped, so an out-of-mana mage runs this branch on
 		# every input poll — without de-duplication it would bury the screen
@@ -290,7 +509,7 @@ func _cast_stalagmite_drop() -> void:
 	# NOTE: we do NOT set is_attacking = true. mage can move while casting.
 	# walk animation overrides cast animation visually if the player moves,
 	# but the spell still fires correctly because spawn is immediate.
-	mana -= spell_mana_cost
+	mana -= cost
 	is_casting = true
 
 	# Below every guard, so a cast refused for mana or a missing scene stays
@@ -302,9 +521,12 @@ func _cast_stalagmite_drop() -> void:
 	_play_cast_animation()
 	# NOT ON THE FAR SIDE OF A WALL (0.69.1): the spell lands where it was
 	# aimed, or this side of the first wall on the way (reach_short_of_wall()).
-	var meteor: bool = equipped_weapon_attack() == ItemData.WeaponAttack.METEOR
 	if meteor:
 		call_meteor(reach_short_of_wall(aim_point()))
+	elif power == CAST_LANCE:
+		cast_lance(aim_point())
+	elif power == CAST_LASERS:
+		cast_lasers(reach_short_of_wall(aim_point()))
 	else:
 		_spawn_stalagmite()
 	_aim_ring_fired()
@@ -372,8 +594,7 @@ func _spawn_stalagmite() -> Array[Node]:
 	# once per CAST, so every enemy a cast catches - under one spike or three -
 	# takes the same number. roundi rather than int, because truncating toward
 	# zero cost a fraction of a point on every single cast.
-	var damage: int = roundi((damage_per_magic + weapon_damage_roll()) * get_damage_multiplier()
-		* (DescentBoons.crit_mult(CRIT_MULT) if critical else 1.0))
+	var damage: int = cast_damage(critical)
 	# What this cast's spikes have hit between them - one spike a monster - and
 	# how often their ice shards have (frostring.gd: SHARD_HITS_EACH a monster).
 	# This mage's cast only: another player's hits are theirs.
@@ -387,6 +608,64 @@ func _spawn_stalagmite() -> Array[Node]:
 	return made
 
 
+func cast_damage(critical: bool) -> int:
+	"""One cast's hit: the class's base and the staff's roll, by the damage
+	multiplier, and CRIT_MULT on a critical."""
+	return roundi((damage_per_magic + weapon_damage_roll()) * get_damage_multiplier()
+		* (DescentBoons.crit_mult(CRIT_MULT) if critical else 1.0))
+
+
+static func lance_marks(any: Node2D, from: Vector2, toward: Vector2) -> Array:
+	"""THE ICE LANCE's spikes: LANCE_SPIKES in a line from `from` toward
+	`toward`, the first LANCE_START out, LANCE_GAP apart - stopping at the
+	first wall. The same for a picture of it (remoteattacks.gd)."""
+	var way: Vector2 = toward - from
+	way = way.normalized() if way.length() > 1.0 else Vector2.DOWN
+	var marks: Array = []
+	for k in LANCE_SPIKES:
+		var at: Vector2 = from + way * (LANCE_START + LANCE_GAP * float(k))
+		if any != null and any.is_inside_tree() and not Targets.clear_between(any, from, at):
+			break
+		marks.append(at)
+	return marks
+
+
+func cast_lance(toward: Vector2) -> Array[Node]:
+	"""THE ICE LANCE: a cast's spikes in a line toward `toward`, one after
+	another, sharing what they hit. One picture for all of them."""
+	var critical: bool = rolls_critical()
+	var damage: int = cast_damage(critical)
+	var struck: Dictionary = {}
+	var shard_hits: Dictionary = {}
+	var made: Array[Node] = []
+	var marks: Array = lance_marks(self, global_position, toward)
+	for k in marks.size():
+		var spell: Node = _drop_spike(marks[k], null, damage, struck, critical, shard_hits,
+			LANCE_STEP * float(k), false)
+		if spell != null:
+			made.append(spell)
+	Presence.tell_attack("stalag", global_position, toward, 0.0,
+		RemoteAttacks.FLAG_LANCE | (RemoteAttacks.FLAG_CRITICAL if critical else 0))
+	return made
+
+
+func cast_lasers(aimed: Vector2) -> Node2D:
+	"""CIRCLE LASERS: the rings burst out of the monster nearest where it was
+	aimed (as the spike finds its mark), or out of the aim itself."""
+	var critical: bool = rolls_critical()
+	var at: Vector2 = spike_marks(aimed, 1)[0]["at"]
+	var lasers: Node2D = CircleLasers.new()
+	lasers.set("damage", cast_damage(critical))
+	lasers.set("critical", critical)
+	lasers.set("caster", self)
+	spawn_parent(false).add_child(lasers)
+	lasers.global_position = at
+	lasers.reset_physics_interpolation()
+	Presence.tell_attack("stalag", global_position, at, 0.0,
+		RemoteAttacks.FLAG_LASERS | (RemoteAttacks.FLAG_CRITICAL if critical else 0))
+	return lasers
+
+
 func rolls_critical() -> bool:
 	"""THE CRITICAL SPIKE's roll: CRIT_CHANCE, or always with the owner panel's
 	"Always roll the 10%" switch on."""
@@ -398,13 +677,14 @@ func spike_marks(aimed: Vector2, count: int) -> Array:
 	the nearest monster within SPIKE_SEEK_RADIUS of the aim (target null, and
 	the aim itself, when there is none); the rest on the next nearest others
 	within TRIPLE_REACH of the first, or round it when the monsters run out.
-	Only monsters the mage can see (can_hit()) and that can be aimed at."""
+	Only monsters the mage can see (can_hit()) and that can be aimed at.
+	FOUND BY THE PHYSICS (0.181.0, ChainLightning.monsters_near()): one
+	query round the aim, not every monster in the area read - a cast at 16x
+	read thousands, about 2 ms a cast at 3,000 slimes and 200 others."""
 	var candidates: Array = []
-	for node in get_tree().get_nodes_in_group(&"enemies"):
+	for node in ChainLightning.monsters_near(self, aimed, SPIKE_SEEK_RADIUS + TRIPLE_REACH, SPIKE_QUERY_MOST):
 		var monster := node as Node2D
 		if monster == null or not is_instance_valid(monster) or not monster.is_visible_in_tree():
-			continue
-		if monster.has_method("can_be_aimed_at") and not monster.call("can_be_aimed_at"):
 			continue
 		var feet: Vector2 = Targets.body_point(monster)
 		if feet.distance_to(aimed) > SPIKE_SEEK_RADIUS + TRIPLE_REACH:
@@ -447,7 +727,7 @@ func spike_marks(aimed: Vector2, count: int) -> Array:
 
 
 func _drop_spike(at: Vector2, target: Node2D, damage: int, struck: Dictionary, critical: bool = false,
-		shard_hits: Dictionary = {}) -> Node:
+		shard_hits: Dictionary = {}, wait: float = 0.0, tell: bool = true) -> Node:
 	# spawn the spell scene at its mark. parented to the scene ROOT (not to
 	# mage) so the spell stays where it was cast if the mage moves during the
 	# fall animation. spell.tscn plays its own 8-frame fall animation and
@@ -463,6 +743,9 @@ func _drop_spike(at: Vector2, target: Node2D, damage: int, struck: Dictionary, c
 		spell.set("shard_hits", shard_hits)
 	if "critical" in spell:
 		spell.set("critical", critical)
+	# THE ICE LANCE's spikes come down one after another.
+	if wait > 0.0 and "delay" in spell:
+		spell.set("delay", wait)
 	get_tree().current_scene.add_child(spell)
 	spell.global_position = at
 
@@ -488,9 +771,11 @@ func _drop_spike(at: Vector2, target: Node2D, damage: int, struck: Dictionary, c
 	if "caster" in spell:
 		spell.caster = self
 	# A picture of it for everyone else in the area (0.19.0, remoteattacks.gd),
-	# and whether it was critical - their picture shatters as wide.
-	Presence.tell_attack("stalag", global_position, at, 0.0,
-		RemoteAttacks.FLAG_CRITICAL if critical else 0)
+	# and whether it was critical - their picture shatters as wide. The lance
+	# tells one picture for all its spikes (cast_lance()).
+	if tell:
+		Presence.tell_attack("stalag", global_position, at, 0.0,
+			RemoteAttacks.FLAG_CRITICAL if critical else 0)
 	return spell
 
 
@@ -526,12 +811,133 @@ func _drop_meteor(at: Vector2, delay: float) -> Meteor:
 	# rolled for each - and before add_child(), because the meteor builds its
 	# ring of fire at the size that tells the player which kind it is.
 	meteor.pulls = rare_forced() or Meteor.rolls_pull(randf())
+	# THE THREE METEORS (0.181.0, meteor.gd): fire, ice or lightning, a third
+	# each, rolled for each.
+	meteor.element = randi() % Meteor.KINDS
 	# The scene root, like the stalagmite: it stays where it was aimed if the
 	# mage walks off, and draws its own layers - see meteor.gd.
 	spawn_parent(false).add_child(meteor)
 	meteor.global_position = at
 	meteor.reset_physics_interpolation()
-	Presence.tell_attack("meteor", global_position, at, delay, RemoteAttacks.FLAG_PULL if meteor.pulls else 0)
+	Presence.tell_attack("meteor", global_position, at, delay,
+		(RemoteAttacks.FLAG_PULL if meteor.pulls else 0) | RemoteAttacks.meteor_flags(meteor.element, false))
+	return meteor
+
+
+# =============================================================================
+# THE CHAIN (0.181.0) - see the constants
+# =============================================================================
+
+func chain_refusal() -> String:
+	"""Why a right-click now would cast nothing, in words - or "" when it
+	would cast."""
+	if is_dying:
+		return ""
+	if chain_cooldown_left > 0.0:
+		return "Chain ready in %ds" % ceili(chain_cooldown_left)
+	if mana < CHAIN_MANA:
+		return "Not enough mana"
+	return ""
+
+
+func _chain_click(delta: float, down: bool, cursor: Vector2, seek: float) -> Dictionary:
+	"""One frame of right-click: the frame it goes down, the chain (or the
+	Meteorite's roll) where it was aimed if it is ready, or why not. Holding
+	it does nothing more."""
+	chain_cooldown_left = maxf(chain_cooldown_left - delta, 0.0)
+	var clicked: bool = down and not _right_was_down
+	_right_was_down = down
+	if not clicked or is_dying or not effects_let_attack():
+		return {}
+	var refusal: String = chain_refusal()
+	if refusal != "":
+		if is_inside_tree():
+			show_notice(refusal)
+		return {}
+	return cast_chain(reach_short_of_wall(cursor), seek)
+
+
+func cast_chain(aimed: Vector2, seek: float = ChainLightning.SEEK) -> Dictionary:
+	"""THE CHAIN where it was aimed - or with the Meteorite, the giant meteor
+	or the rain when they roll. Returns {kind, struck, made} for the tests:
+	"chain", "rain" or "giant", and {} when there was nothing to strike."""
+	var meteorite: bool = equipped_weapon_attack() == ItemData.WeaponAttack.METEOR
+	var unit: int = cast_damage(false)
+	if meteorite and (rare_forced() or randf() < giant_chance):
+		_paid_chain(aimed)
+		return {"kind": "giant", "struck": [], "made": _drop_giant(aimed, unit)}
+	# The rain rolled first: it needs only the first monster, not the chain.
+	var rain: bool = meteorite and (common_forced() or randf() < rain_chance)
+	var chain: Array = ChainLightning.chain_targets(self, aimed, 0 if rain else ChainLightning.JUMPS, seek)
+	if chain.is_empty():
+		if is_inside_tree():
+			show_notice("Nothing to strike")
+		return {}
+	var first: Node2D = chain[0]
+	_paid_chain(Targets.body_point(first))
+	var parent: Node = spawn_parent(false)
+	var points: Array = []
+	var struck: Array = []
+	if rain:
+		struck = [first] + ChainLightning.rain_targets(self, first)
+		for k in struck.size():
+			_chain_hit(struck[k], roundi(unit * (RAIN_FIRST if k == 0 else RAIN_EACH)))
+			points.append(Targets.body_point(struck[k]))
+		ChainLightning.bolt(parent, points, true)
+		Audio.play("meteor_impact")
+	else:
+		struck = chain
+		points.append(staff_point())
+		for k in struck.size():
+			_chain_hit(struck[k], roundi(unit * CHAIN_FIRST * pow(CHAIN_FALLOFF, k)))
+			points.append(Targets.body_point(struck[k]))
+		ChainLightning.bolt(parent, points, false)
+	# A picture for everyone else: their game finds the same chain from the
+	# first monster on its own copies (remoteattacks.gd "chain").
+	Presence.tell_attack("chain", global_position, points[0] if rain else points[1], 0.0,
+		RemoteAttacks.FLAG_RAIN if rain else 0)
+	return {"kind": "rain" if rain else "chain", "struck": struck, "made": null}
+
+
+func staff_point() -> Vector2:
+	"""Where a bolt leaves the mage: the staff's orb, about head height on
+	the side it faces."""
+	return global_position + Vector2(signf(last_direction.x) * 6.0, -18.0)
+
+
+func _paid_chain(toward: Vector2) -> void:
+	"""The cost of a right-click that casts: the mana, the cooldown, the cast
+	animation toward it."""
+	_set_active()
+	mana -= CHAIN_MANA
+	chain_cooldown_left = hasten(CHAIN_COOLDOWN)
+	Audio.play("spell_cast")
+	var way: Vector2 = toward - global_position
+	if way.length() > 1.0:
+		last_direction = way.normalized()
+	_play_cast_animation()
+	_aim_ring_fired()
+
+
+func _chain_hit(monster: Node2D, amount: int) -> void:
+	if monster == null or not is_instance_valid(monster) or not monster.has_method("take_damage"):
+		return
+	monster.call("take_damage", maxi(1, amount), Element.Type.LIGHTNING)
+	gain_magic_xp(CHAIN_MAGIC_XP)
+
+
+func _drop_giant(at: Vector2, unit: int) -> Meteor:
+	"""THE GIANT METEOR (meteor.gd): GIANT_MULT casts on what it lands on, its
+	crater burning as an ordinary meteor's does."""
+	var meteor: Meteor = METEOR_SCENE.instantiate()
+	meteor.explosion_damage = roundi(unit * GIANT_MULT)
+	meteor.crater_hit = unit
+	meteor.giant = true
+	meteor.caster = self
+	spawn_parent(false).add_child(meteor)
+	meteor.global_position = at
+	meteor.reset_physics_interpolation()
+	Presence.tell_attack("meteor", global_position, at, 0.0, RemoteAttacks.meteor_flags(Meteor.FIRE, true))
 	return meteor
 
 

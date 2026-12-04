@@ -622,6 +622,11 @@ const SWITCH_HINTS := {
 	"rarebutton": "Mythics roll 1%.",
 	"manabutton": "Mana never runs out.",
 }
+# ON THE SWITCHES' HEAD ROW (0.181.0), not in the grid: Infinite mana
+# (0.180.0) was the grid's seventh switch and made a fourth row, and the panel
+# no longer fitted over the menu bar on a 720 screen (it needed 665 of the 629
+# drawn). Its hint is in its tooltip.
+const HEAD_SWITCH := "manabutton"
 # Shorter names in the grid, so two columns fit the panel's 370 (the hint
 # under each says the rest; the tooltip still says everything).
 const SWITCH_NAMES := {
@@ -679,7 +684,7 @@ func _dress_testing() -> void:
 	var switches: Array = []
 	for id in SWITCH_HINTS:
 		var found: Node = testing.find_child(str(id), true, false)
-		if found is CheckButton:
+		if found is CheckButton and str(id) != HEAD_SWITCH:
 			switches.append(found)
 	if switches.is_empty():
 		return
@@ -687,13 +692,25 @@ func _dress_testing() -> void:
 	var row: Node = testing.get_node_or_null("godmoderow")
 	var at: int = row.get_index() if row != null else (switches[0] as Node).get_index()
 	var head: Label = _section_head("SWITCHES")
-	testing.add_child(head)
-	testing.move_child(head, at)
+	var head_row := HBoxContainer.new()
+	head_row.name = "switchesrow"
+	head_row.add_child(head)
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	testing.add_child(head_row)
+	testing.move_child(head_row, at)
+	var on_head: Node = testing.find_child(HEAD_SWITCH, true, false)
+	if on_head is CheckButton:
+		(on_head as Node).reparent(head_row, false)
+		(on_head as Node).owner = self
+		(on_head as Control).add_theme_font_size_override("font_size", 12)
+		(on_head as Button).text = str(SWITCH_NAMES.get(HEAD_SWITCH, (on_head as Button).text))
 	var grid := GridContainer.new()
 	grid.name = "switchgrid"
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 5)
+	# 4, not 5 (0.181.0): the head row holds a switch now, a few pixels taller.
+	grid.add_theme_constant_override("v_separation", 4)
 	testing.add_child(grid)
 	testing.move_child(grid, at + 1)
 	for button in switches:

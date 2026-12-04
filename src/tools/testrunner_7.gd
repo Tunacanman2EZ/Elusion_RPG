@@ -385,7 +385,7 @@ func _test_attacks_stop_at_walls() -> void:
 		"res://src/projectiles/bladeorb.gd": [["func _try_hit(", "can_reach("]],
 		"res://src/projectiles/spinningaxe.gd": [["func _cut(", "can_reach("]],
 		"res://src/projectiles/spelltargetcircle.gd": [["func _apply_area_damage(", "can_reach("]],
-		"res://src/projectiles/meteor.gd": [["func _apply_damage(", "can_reach("]],
+		"res://src/projectiles/meteor.gd": [["func _in_the_hit(", "can_reach("], ["func freeze_round(", "can_reach("]],
 		"res://src/projectiles/burningcrater.gd": [["func _burn(", "can_reach("]],
 		"res://src/projectiles/dynamite.gd": [["func explode(", "can_reach("]],
 		"res://src/projectiles/healaura.gd": [["func tick(", "can_reach("]],

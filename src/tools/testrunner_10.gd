@@ -3655,7 +3655,7 @@ func _test_every_class_has_its_own_upgrades() -> void:
 	# ---- wired into each class ----
 	var hooks: Array = [["res://src/characters/mage.gd", "func rolls_critical(", "DescentBoons.crit_more()"],
 		["res://src/characters/mage.gd", "func _spawn_stalagmite(", "DescentBoons.triple_every(TRIPLE_EVERY)"],
-		["res://src/characters/mage.gd", "func _spawn_stalagmite(", "DescentBoons.crit_mult(CRIT_MULT)"],
+		["res://src/characters/mage.gd", "func cast_damage(", "DescentBoons.crit_mult(CRIT_MULT)"],
 		["res://src/characters/mage.gd", "func call_meteor(", "DescentBoons.meteor_shower()"],
 		["res://src/projectiles/burningcrater.gd", "func _build(", "DescentBoons.crater_scale()"],
 		["res://src/characters/tank.gd", "func _deal_aura_damage(", "DescentBoons.aura_scale()"],

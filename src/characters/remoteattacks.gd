@@ -35,7 +35,7 @@ extends RefCounted
 const Targets := preload("res://src/shared/targets.gd")
 
 # The kinds, as presence.py ATTACK_KINDS has them.
-const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring"]
+const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain"]
 # What `flags` carries.
 const FLAG_PULL := 1      # a meteor that pulls (meteor.gd, THE PULL)
 const FLAG_WIDE := 2      # a wide axe (spinningaxe.gd, THE ROLL)
@@ -49,6 +49,20 @@ const FLAG_CRITICAL := 128 # a mage's critical spike - it shatters wider (mage.g
 # doubled aura, gold, and this one an aura that came down on the whole party.
 # Each kind reads its own flags, so it shares the meteor's pull's bit.
 const FLAG_PARTY := 1
+# THE MAGE'S KIT (0.181.0, mage.gd), each kind reading its own the same way:
+# on a "meteor", the giant (FLAG_GIANT) and the ice and lightning meteors
+# (none of the two is fire); on a "stalag", the ice lance (its spikes from
+# the mage toward the target) and the circle lasers (at the target); on a
+# "chain", the Meteorite's rain.
+const FLAG_GIANT := 2
+const FLAG_ICE := 4
+const FLAG_SHOCK := 8
+const FLAG_LANCE := 1
+const FLAG_LASERS := 2
+const FLAG_RAIN := 1
+const MAGE_PATH := "res://src/characters/mage.gd"
+const LASERS_PATH := "res://src/projectiles/circlelasers.gd"
+const CHAIN_PATH := "res://src/projectiles/chainlightning.gd"
 # The scenes warrior.gd, mage.gd and tank.gd preload. Loaded when first needed
 # rather than preloaded: the projectile scripts call go_quiet() below, and a
 # preload here would make each scene part of the script that loads it.
@@ -96,6 +110,20 @@ static func flags_for_axe(wide: bool, bloody: bool) -> int:
 	return (FLAG_WIDE if wide else 0) | (FLAG_BLOODY if bloody else 0)
 
 
+static func meteor_flags(element: int, giant: bool) -> int:
+	"""A meteor's kind on the wire (meteor.gd FIRE, ICE, SHOCK; the giant)."""
+	return (FLAG_GIANT if giant else 0) | (FLAG_ICE if element == Meteor.ICE else 0) \
+		| (FLAG_SHOCK if element == Meteor.SHOCK else 0)
+
+
+static func meteor_element(flags: int) -> int:
+	if flags & FLAG_ICE != 0:
+		return Meteor.ICE
+	if flags & FLAG_SHOCK != 0:
+		return Meteor.SHOCK
+	return Meteor.FIRE
+
+
 static func fire(body: Node2D, attack: Array) -> Array:
 	"""Spawns the picture of one attack - [kind, ts, ox, oy, tx, ty, delay ms,
 	flags], as the presence server passes it on - for `body`, the picture of
@@ -136,6 +164,8 @@ static func fire(body: Node2D, attack: Array) -> Array:
 			made = _laser(body, origin, target)
 		"ring":
 			made = _ring(body, flags)
+		"chain":
+			made = _chain(body, origin, target, flags)
 	return [made] if made != null else []
 
 
@@ -249,20 +279,72 @@ static func _axe(body: Node2D, origin: Vector2, target: Vector2, flags: int) -> 
 
 
 static func _stalagmite(body: Node2D, origin: Vector2, target: Vector2, flags: int = 0) -> Node:
+	if flags & FLAG_LASERS != 0:
+		return _lasers(body, origin, target, flags & FLAG_CRITICAL != 0)
 	var scene: PackedScene = class_setting("mage", "target_circle_scene") as PackedScene
 	if scene == null:
 		return null
-	var spell: Node2D = scene.instantiate() as Node2D
-	if "cosmetic" in spell:
-		spell.set("cosmetic", true)
-	if "critical" in spell:
-		spell.set("critical", flags & FLAG_CRITICAL != 0)
-	body.get_tree().current_scene.add_child(spell)
-	spell.global_position = target
-	spell.reset_physics_interpolation()
+	# THE ICE LANCE (0.181.0): its spikes from the mage toward the target, as
+	# mage.gd lays them, one after another.
+	var marks: Array = [target]
+	if flags & FLAG_LANCE != 0:
+		marks = (load(MAGE_PATH) as GDScript).call("lance_marks", body, origin, target)
+	var first: Node = null
+	for k in marks.size():
+		var spell: Node2D = scene.instantiate() as Node2D
+		if "cosmetic" in spell:
+			spell.set("cosmetic", true)
+		if "critical" in spell:
+			spell.set("critical", flags & FLAG_CRITICAL != 0)
+		if k > 0 and "delay" in spell:
+			spell.set("delay", float(k) * float((load(MAGE_PATH) as GDScript).get("LANCE_STEP")))
+		body.get_tree().current_scene.add_child(spell)
+		spell.global_position = marks[k]
+		spell.reset_physics_interpolation()
+		if first == null:
+			first = spell
 	Audio.play_at("spell_cast", origin)
 	CastSparkle.burst(body, facing_of(body), target, CastSparkle.FROST)
-	return spell
+	return first
+
+
+static func _lasers(body: Node2D, origin: Vector2, target: Vector2, critical: bool) -> Node:
+	"""CIRCLE LASERS (0.181.0): the rings, out of the target, touching nothing."""
+	var lasers: Node2D = (load(LASERS_PATH) as GDScript).new()
+	lasers.set("cosmetic", true)
+	lasers.set("critical", critical)
+	_parent(body, false).add_child(lasers)
+	lasers.global_position = target
+	lasers.reset_physics_interpolation()
+	Audio.play_at("spell_cast", origin)
+	CastSparkle.burst(body, facing_of(body), target, CastSparkle.FROST)
+	return lasers
+
+
+static func _chain(body: Node2D, origin: Vector2, target: Vector2, flags: int) -> Node:
+	"""THE CHAIN (0.181.0): the same bolts, found again from the first monster
+	on this game's copies - or the rain round it. Touches nothing."""
+	var Chain: GDScript = load(CHAIN_PATH) as GDScript
+	var parent: Node = _parent(body, false)
+	var points: Array = []
+	if flags & FLAG_RAIN != 0:
+		var struck: Array = Chain.call("chain_targets", body, target, 0)
+		if struck.is_empty():
+			points = [target]
+		else:
+			points = [Targets.body_point(struck[0])]
+			for m in Chain.call("rain_targets", body, struck[0]):
+				points.append(Targets.body_point(m))
+		Audio.play_at("meteor_impact", target)
+		return Chain.call("bolt", parent, points, true)
+	points = [origin + Vector2(0.0, -18.0)]
+	var chain: Array = Chain.call("chain_targets", body, target)
+	if chain.is_empty():
+		points.append(target)
+	for m in chain:
+		points.append(Targets.body_point(m))
+	Audio.play_at("spell_cast", origin)
+	return Chain.call("bolt", parent, points, false)
 
 
 static func _meteor(body: Node2D, origin: Vector2, target: Vector2, delay: float, flags: int) -> Node:
@@ -270,6 +352,10 @@ static func _meteor(body: Node2D, origin: Vector2, target: Vector2, delay: float
 	meteor.cosmetic = true
 	meteor.delay = delay
 	meteor.pulls = flags & FLAG_PULL != 0
+	# THE THREE METEORS and THE GIANT METEOR (0.181.0): an ice one freezes
+	# the monsters this game runs, as theirs does on theirs.
+	meteor.element = meteor_element(flags)
+	meteor.giant = flags & FLAG_GIANT != 0
 	_parent(body, false).add_child(meteor)
 	meteor.global_position = target
 	meteor.reset_physics_interpolation()

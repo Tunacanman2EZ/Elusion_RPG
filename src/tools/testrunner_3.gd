@@ -374,7 +374,7 @@ func _test_stirring_lands() -> void:
 		_func_body(_code_src("res://src/world/monstersync.gd"), "func record_of(").contains("\"mh\": e.max_hp"))
 	check("  it moves 15% faster (stir_speed()), and every velocity in BaseEnemy and BushMage is multiplied by it",
 		is_equal_approx(born_fire.stir_speed(), 1.15) and is_equal_approx(born_water.stir_speed(), 1.0)
-		and _code_src("res://src/enemies/baseenemy.gd").count("* stir_speed()") == 4
+		and _code_src("res://src/enemies/baseenemy.gd").count("* stir_speed()") == 5
 		and _code_src("res://src/enemies/bushmage.gd").contains("get_move_speed() * stir_speed()"))
 	await get_tree().process_frame
 	var glow: StirGlow = born_fire.get_node_or_null(^"stirglow") as StirGlow

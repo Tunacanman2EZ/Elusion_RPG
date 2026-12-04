@@ -149,8 +149,12 @@ func _physics_process(_delta: float) -> void:
 	#
 	# Which means the base class's mirror check never runs here either: a
 	# mirror (shared monsters) only follows the leader's mage.
+	# FROZEN (BaseEnemy, 0.181.0) as the base brain is.
+	var frozen: bool = _frozen_tick(_delta)
 	if net_mirror:
 		_net_follow(_delta)
+		return
+	if frozen:
 		return
 	if _dozes():
 		return

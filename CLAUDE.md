@@ -16193,6 +16193,100 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The mage's kit (0.181.0)
+
+The owner: "mage is the weakest character", then, of the plan, "i think we
+should still keep chance for double meteor on 10% also sounds good lets build
+it all and see what happens member to optimize ms also". mage.gd's
+constants and each new script's header have the rules.
+
+- **THE CHARGED STALAGMITE** (mage.gd): with any staff but the Meteorite the
+  attack pressed starts a charge (`charging`, `charge_held`) that fills while
+  held and no cast cools down, drawn as a bar under the mage (`chargebar`,
+  drawn in code, from `CHARGE_SHOWN_AFTER`); let go (`_charge_tick()`):
+  under `CHARGE_LANCE` (0.45 s) the spike as before, from it **THE ICE LANCE**
+  (`cast_lance()`, `lance_marks()`: `LANCE_SPIKES` (6) spikes in a line toward
+  the aim, `LANCE_STEP` apart in time - spelltargetcircle.gd's new `delay` -
+  one spike a monster), at `CHARGE_FULL` (1 s) **CIRCLE LASERS**
+  (`cast_lasers()`, circlelasers.gd: `RINGS` (3) rings out of the monster
+  nearest the aim to `REACH` (150), each a cast's hit on what it passes).
+  Mana 20 / `LANCE_MANA` 30 / `LASERS_MANA` 45, falling back to what the mana
+  pays for; both times hastened; the crit rolls for each. The touch pad's
+  Attack held repeats only with the Meteorite now (`touch_attack_repeats()`).
+- **THE CHAIN** (right-click, the touch pad's "Chain", every staff;
+  chainlightning.gd): from the staff to the monster nearest the aim within
+  `SEEK`, then on `JUMPS` (4) times within `JUMP`, each once -
+  `CHAIN_FIRST` (1.5) of a cast, `CHAIN_FALLOFF` (0.8) less a jump, as
+  lightning; `CHAIN_COOLDOWN` (3 s, hastened), `CHAIN_MANA` (30). Nothing
+  near the aim: nothing spent, "Nothing to strike". **With the Meteorite** a
+  right-click rolls `GIANT_CHANCE` (1%, the GM panel's Roll 1%) **THE GIANT
+  METEOR** (meteor.gd `giant`: three times the size, `GIANT_MULT` (8) casts,
+  its hit going out over `GIANT_WAVE`, a big shake and a white flash, its
+  crater an ordinary one scaled), else `RAIN_CHANCE` (10%, Roll 10%) **THE
+  RAIN** (`rain_targets()`: `RAIN_FIRST` (2) on the first monster, `RAIN_EACH`
+  (1) on the nearest in each of eight directions within `RAIN_REACH`).
+- **THE THREE METEORS** (meteor.gd `element`, rolled a third each in
+  `_drop_meteor()`; the 10% double and the 1% pull kept): FIRE - its crater
+  `FIRE_REACH` (1.4x) wide and `FIRE_LASTS` (1.6x) long; ICE - frost-blue as
+  it falls, and on impact everything in the hit FROZEN `ICE_FREEZE` (1 s,
+  `freeze_round()`), frost on the floor, no fire; SHOCK - violet, the ground
+  charged (chargedground.gd: `ZAPS` (3) nearest zapped every `ZAP_EVERY` for
+  `ZAP_SHARE` of the hit, one zap a monster at a time across patches, for
+  `SECONDS`). Each drawn in its own colours (`PALETTES`, `element_ramp()`),
+  and lands in its own blast (blast.gd's `frostmeteor` - mist, ice, frost on
+  the floor - and `shockmeteor` - violet sparks).
+- **FROZEN** (baseenemy.gd `freeze()`, `is_frozen()`, `_frozen_tick()`,
+  bushmage.gd's brain too): no move, think or attack, the picture stopped and
+  frosted over (a copy of its frame in `FROZEN_TINT`, the `frost` child, drawn
+  as the hit flash is - an element's recolour shader drops a sprite's own
+  modulate); bosses (`unpushable`) hold. **Each game freezes the
+  monsters it runs** - an ice meteor's picture too (`freeze_round()` asks the
+  physics, not its quiet Area2D) - so nothing new is on the wire. The
+  Endless's swarm slimes are not BaseEnemies and are not frozen.
+- **On the wire** (remoteattacks.gd): "chain" is a new kind (last), flag
+  `FLAG_RAIN`; each game finds the chain again from the first monster on its
+  own copies. "stalag" carries `FLAG_LANCE` / `FLAG_LASERS`, "meteor"
+  `FLAG_GIANT`, `FLAG_ICE`, `FLAG_SHOCK` (`meteor_flags()`). **Server first**:
+  presence.py refuses a batch holding a kind it does not know.
+- **The server's bound** (gamedata.combat_bounds(), the API's CLAUDE.md):
+  the exporter writes the mage's `laser_rings`, `charge_full`,
+  `chain_cooldown`, `chain_first`, `rain_first`, `giant_mult`, `zap_share`,
+  `zap_every`; the lasers, the chain (every click a giant with the Meteorite)
+  and the zaps are on top. gamedata.json was edited by hand in both copies,
+  as the exporter would write it.
+- **Found by the physics** (the owner: "optimize ms"): the chain, the rain,
+  the rings, the zaps, the freeze and now **the spike's aim** (`spike_marks()`
+  - it read every monster in the area, 1.9 ms a cast at 3,000 slimes and 200
+  others) each ask one shape query (`ChainLightning.monsters_near()`). The
+  chain asks a small one round each link (`LINK_QUERY_MOST`); the rings
+  measure each monster once a tick for all three; the giant's hit is a wave
+  and its blast and crater are ordinary ones scaled (`Blast.spawn_grown()`) -
+  a crater three times the size drawn a pixel at a time cost about 50 ms the
+  first time.
+- **Measured** (zz/kitbench.gd, headless, the Testing Ground: 3,000 slimes
+  and 200 GM fire sprites round a god-mode mage): frames median 6.8 ms and
+  p95 10.5 casting nothing; 6.9 / 11.6 casting the kit at its rates (lasers
+  every 2 s, the lance every 1.45 s, the chain every 3 s); 6.9 / 9.7 with
+  the Meteorite (a meteor a second, the rain, a giant); no frame over 25 ms
+  in any. Each call: the chain 0.7-1.1 ms, the rain 1.8-2.6, the lasers
+  0.8, the lance 0.4, a meteor 0.5-1.0; a ring's tick 0.3-0.9, a zap 0.2-0.5.
+  **What is left is the poison slimes' split**: lasers over 200 large poison
+  slimes killed dozens a ring, and their splits (a volley each, four smalls
+  each) put 61 of 600 frames over 25 ms - lasers that killed nothing, 0.
+  Any attack that kills a crowd of them at once does the same.
+
+`_test_the_mages_new_kit()` (testrunner_14), sabotage-checked (the lance's
+shared hits, the one-zap-at-a-time, a boss frozen); the mythic weapons' crater
+checks read the fire meteor's wider, longer burn.
+
+**Three of the suite's checks were red since 0.179.0 / 0.180.0, found by the
+whole run, and mended here:** the GM panel's seventh switch (Infinite mana)
+made a fourth row and the panel needed 665 of its 629 (past the menu bar) -
+it sits on the SWITCHES head row now (ownerpanel.gd `HEAD_SWITCH`, its hint
+in its tooltip; the grid's rows 4 px apart, not 5); the Gold Staff's gold shader was not warmed
+(shaderwarm.gd `SHADER_CODE`, with the frost's); and the stir check counted
+four `* stir_speed()` where the waiters' walk (0.179.0) is a fifth.
+
 ### The crowd waiting shows nothing (0.180.0)
 
 The owner: "when i spawn enemies from gm panel they all have health bars

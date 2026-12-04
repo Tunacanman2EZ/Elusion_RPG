@@ -69,6 +69,10 @@ const SHADER_CODE := [
 	["res://src/world/healerrun/healerrun.gd", "DARK_SHADER", [Mode.QUAD]],
 	["res://src/ui/menus/mapscreen.gd", "FOG_SHADER", [Mode.QUAD, Mode.SHAPE]],
 	["res://src/world/crownfall/crownfallrun.gd", "ERASER_SHADER", [Mode.QUAD]],
+	# The Gold Staff's doubled aura (0.180.0) and a frozen monster's frost
+	# (0.181.0).
+	["res://src/projectiles/healaura.gd", "GOLD_SHADER", [Mode.QUAD]],
+	["res://src/enemies/baseenemy.gd", "FROST_SHADER", [Mode.QUAD]],
 ]
 
 # Written in code and drawn from the first frame, so never first in a fight.

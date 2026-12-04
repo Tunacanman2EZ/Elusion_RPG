@@ -450,7 +450,9 @@ func _test_the_mythic_weapons() -> void:
 
 	# --- THE METEOR ----------------------------------------------------------
 	var inside: CharacterBody2D = _weapon_dummy(arena, o + Vector2(12, 0))
-	var outside: CharacterBody2D = _weapon_dummy(arena, o + Vector2(Meteor.HIT_RADIUS + 12.0, 0))
+	# Past the fire meteor's crater too (FIRE_REACH, 0.181.0), so outside is
+	# outside the hit and the burn alike.
+	var outside: CharacterBody2D = _weapon_dummy(arena, o + Vector2(Meteor.HIT_RADIUS * Meteor.FIRE_REACH + 12.0, 0))
 	# Records the element too, for the fire the crater leaves.
 	var fire_log := GDScript.new()
 	fire_log.source_code = "extends CharacterBody2D\nvar taken: Array = []\n" \
@@ -521,9 +523,12 @@ func _test_the_mythic_weapons() -> void:
 	# THE BURNING CRATER (0.12.0). The owner: "leave burning crator with fire
 	# damage", "fire effects on the ground where meteor hits", and no knockback.
 	var craters: Array = arena.get_children().filter(func(n: Node) -> bool: return n is BurningCrater)
-	check("where it lands, the crater burns, as wide as the hit", craters.size() == 1
+	# A fire meteor's (THE THREE METEORS, 0.181.0 - a meteor is fire unless
+	# mage.gd rolled it otherwise): wider than the hit and longer.
+	check("where it lands, the crater burns, FIRE_REACH times as wide as the hit and FIRE_LASTS as long", craters.size() == 1
 		and (craters[0] as BurningCrater).global_position.distance_to(o) < 0.5
-		and is_equal_approx((craters[0] as BurningCrater).radius, Meteor.HIT_RADIUS)
+		and is_equal_approx((craters[0] as BurningCrater).radius, Meteor.HIT_RADIUS * Meteor.FIRE_REACH)
+		and is_equal_approx((craters[0] as BurningCrater).lasts, BurningCrater.BURN_SECONDS * Meteor.FIRE_LASTS)
 		and (craters[0] as BurningCrater).burning(), craters.size())
 	if craters.size() == 1:
 		var fire: BurningCrater = craters[0]
@@ -547,14 +552,15 @@ func _test_the_mythic_weapons() -> void:
 		fire.advance(BurningCrater.BURN_EVERY)
 		second.advance(BurningCrater.BURN_EVERY)
 		check("two craters on one enemy burn it once a bite, not twice", inside.taken == [50, 10, 10], inside.taken)
-		fire.advance(BurningCrater.BURN_SECONDS)
-		check("it burns for BURN_SECONDS - five bites in all - then goes out",
-			inside.taken.count(10) == 5 and not fire.burning()
+		fire.advance(fire.lasts)
+		var bites: int = roundi(fire.lasts / BurningCrater.BURN_EVERY)
+		check("it burns as long as it lasts - a bite every BURN_EVERY - then goes out",
+			inside.taken.count(10) == bites and not fire.burning()
 			and not (fire.get_node("flames") as _FxEmitterCode).emitting, inside.taken)
 		second.advance(BurningCrater.BURN_EVERY)
-		check("  and the other crater takes over the burn once it has", inside.taken.count(10) == 6, inside.taken)
+		check("  and the other crater takes over the burn once it has", inside.taken.count(10) == bites + 1, inside.taken)
 		second.advance(BurningCrater.BURN_SECONDS)
-		check("  until that one goes out too", inside.taken.count(10) == 6 + 3 and not second.burning(), inside.taken)
+		check("  until that one goes out too", inside.taken.count(10) == bites + 1 + 3 and not second.burning(), inside.taken)
 		second.queue_free()
 		fire.queue_free()
 	in_fire.queue_free()
@@ -582,9 +588,10 @@ func _test_the_mythic_weapons() -> void:
 	two[1].set_physics_process(false)
 	two[1].advance(mage.METEOR_SECOND_DELAY * 0.5)
 	check("  the second is not even in the sky until then", not two[1].rock.visible)
+	var cast_body: String = _func_body(_code_src("res://src/characters/mage.gd"), "func _cast_stalagmite_drop(")
 	check("the mage's cast calls the meteor in place of the stalagmite when one is worn",
-		_func_body(_code_src("res://src/characters/mage.gd"), "func _cast_stalagmite_drop(").contains(
-			"var meteor: bool = equipped_weapon_attack() == ItemData.WeaponAttack.METEOR\n\tif meteor:\n\t\tcall_meteor("))
+		cast_body.contains("var meteor: bool = equipped_weapon_attack() == ItemData.WeaponAttack.METEOR\n\tif meteor:\n\t\tpower = CAST_TAP")
+		and cast_body.contains("\tif meteor:\n\t\tcall_meteor("))
 
 	# --- THE DOUBLE AXE ------------------------------------------------------
 	var row_y := o + Vector2(0, 500)

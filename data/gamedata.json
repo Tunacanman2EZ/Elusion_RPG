@@ -4742,14 +4742,22 @@
 			},
 			"mage": {
 				"base": 30,
+				"chain_cooldown": 3.0,
+				"chain_first": 1.5,
+				"charge_full": 1.0,
 				"cooldown": 1.0,
 				"crit_chance": 0.2,
 				"crit_mult": 2.0,
+				"giant_mult": 8.0,
+				"laser_rings": 3,
 				"meteor_burn_every": 0.5,
 				"meteor_burn_share": 0.2,
+				"rain_first": 2.0,
 				"shard_hits_each": 2,
 				"shard_share": 0.2,
-				"speed": 165
+				"speed": 165,
+				"zap_every": 0.5,
+				"zap_share": 0.2
 			},
 			"tank": {
 				"base": 4,

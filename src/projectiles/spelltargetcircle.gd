@@ -92,6 +92,9 @@ var struck: Dictionary = {}
 # How often this cast's ice shards have hit each monster, shared by all its
 # spikes' shards (frostring.gd, 0.71.1): instance id -> hits.
 var shard_hits: Dictionary = {}
+# THE ICE LANCE (mage.gd, 0.181.0): how long this spike waits, unseen, before
+# it starts to fall - its place in the line. Set before add_child().
+var delay: float = 0.0
 
 # THE CRITICAL SPIKE (0.71.0, mage.gd's CRIT_CHANCE): its hit is already
 # CRIT_MULT times as hard (the mage rolled it into explosion_damage); this
@@ -155,8 +158,12 @@ func _ready() -> void:
 
 	anim.animation_finished.connect(_on_animation_finished)
 	anim.frame_changed.connect(_on_frame_changed)
-	anim.play("fall")
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# THE ICE LANCE's later spikes (mage.gd, 0.181.0) wait their turn unseen.
+	if delay > 0.0:
+		visible = false
+		return
+	anim.play("fall")
 
 	# trigger _draw so the targeting ring renders on the first frame; _process
 	# redraws it as it frosts in.
@@ -257,7 +264,15 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if delay > 0.0:
+		delay -= delta
+		if delay <= 0.0:
+			delay = 0.0
+			visible = true
+			anim.play("fall")
+			queue_redraw()
+		return
 	follow()
 
 

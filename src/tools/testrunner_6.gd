@@ -4035,6 +4035,21 @@ func _test_combat_bounds_match_the_game() -> void:
 		and int((classes.get("mage", {}) as Dictionary).get("shard_hits_each", -1)) == int(shard_consts.get("SHARD_HITS_EACH", -2))
 		and is_equal_approx(float((classes.get("mage", {}) as Dictionary).get("shard_share", -1.0)),
 			float(shard_consts.get("SHARD_SHARE", -2.0))), classes.get("mage", {}))
+	# THE MAGE'S KIT (0.181.0): the lasers, the charge, the chain and its two
+	# rolls, and the lightning meteor's ground - each the game's own number.
+	var lasers_consts: Dictionary = (load("res://src/projectiles/circlelasers.gd") as GDScript).get_script_constant_map()
+	var ground_consts: Dictionary = (load("res://src/projectiles/chargedground.gd") as GDScript).get_script_constant_map()
+	var kit: Dictionary = classes.get("mage", {}) as Dictionary
+	var kit_pairs: Array = [["laser_rings", lasers_consts.get("RINGS")], ["charge_full", _mage_const("CHARGE_FULL")],
+		["chain_cooldown", _mage_const("CHAIN_COOLDOWN")], ["chain_first", _mage_const("CHAIN_FIRST")],
+		["rain_first", _mage_const("RAIN_FIRST")], ["giant_mult", _mage_const("GIANT_MULT")],
+		["zap_share", ground_consts.get("ZAP_SHARE")], ["zap_every", ground_consts.get("ZAP_EVERY")]]
+	var kit_wrong: Array = []
+	for pair in kit_pairs:
+		if not kit.has(pair[0]) or not is_equal_approx(float(kit[pair[0]]), float(pair[1])):
+			kit_wrong.append([pair[0], kit.get(pair[0]), pair[1]])
+	check("  and the mage's kit (0.181.0) - lasers, charge, chain, rain, giant meteor, charged ground",
+		kit_wrong.is_empty(), kit_wrong)
 	check("the Double Axe's top spin rate is the game's, so the books allow for it",
 		is_equal_approx(float((classes.get("warrior", {}) as Dictionary).get("axe_spin_max_rate", -1.0)),
 			SpinningAxe.SPIN_MAX_RATE), classes.get("warrior", {}))

@@ -2108,6 +2108,22 @@ func _export_combat(_items: Array) -> Dictionary:
 				var crater_consts: Dictionary = crater_script.get_script_constant_map() if crater_script != null else {}
 				row["meteor_burn_share"] = float(crater_consts.get("BURN_SHARE", 0.0))
 				row["meteor_burn_every"] = float(crater_consts.get("BURN_EVERY", 1.0))
+				# THE MAGE'S KIT (mage.gd, 0.181.0): circle lasers, laser_rings
+				# rings a cast after a charge of charge_full; the chain on
+				# right-click every chain_cooldown, chain_first of a cast on the
+				# first; with the Meteorite the rain's rain_first and the giant
+				# meteor's giant_mult, and the lightning meteor's charged ground,
+				# zap_share of a hit every zap_every (chargedground.gd).
+				var lasers_consts: Dictionary = (load("res://src/projectiles/circlelasers.gd") as Script).get_script_constant_map()
+				var ground_consts: Dictionary = (load("res://src/projectiles/chargedground.gd") as Script).get_script_constant_map()
+				row["laser_rings"] = int(lasers_consts.get("RINGS", 0))
+				row["charge_full"] = float(mage_consts.get("CHARGE_FULL", 0.0))
+				row["chain_cooldown"] = float(mage_consts.get("CHAIN_COOLDOWN", 0.0))
+				row["chain_first"] = float(mage_consts.get("CHAIN_FIRST", 0.0))
+				row["rain_first"] = float(mage_consts.get("RAIN_FIRST", 0.0))
+				row["giant_mult"] = float(mage_consts.get("GIANT_MULT", 0.0))
+				row["zap_share"] = float(ground_consts.get("ZAP_SHARE", 0.0))
+				row["zap_every"] = float(ground_consts.get("ZAP_EVERY", 1.0))
 			"healer":
 				row["base"] = int(node.get("damage_per_magic"))
 				row["cooldown"] = float(node.get("shot_cooldown"))

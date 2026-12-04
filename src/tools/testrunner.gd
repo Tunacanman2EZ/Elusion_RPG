@@ -350,6 +350,7 @@ func _run_all() -> void:
 	await _test_the_waiting_crowd_shows_nothing()
 	await _test_infinite_mana()
 	await _test_the_gold_staff_rolls()
+	await _test_the_mages_new_kit()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()
 	_test_the_table_never_traps_a_ball()

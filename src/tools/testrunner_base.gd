@@ -4565,6 +4565,31 @@ func _weapon_dummy(parent: Node, at: Vector2) -> CharacterBody2D:
 	return body
 
 
+func _kit_dummy(parent: Node, at: Vector2) -> CharacterBody2D:
+	# A stand-in monster for the mage's kit (0.181.0): a body on the enemies
+	# layer that writes down each hit with its element, its critical ones, and
+	# the longest freeze it was given.
+	var script := GDScript.new()
+	script.source_code = "extends CharacterBody2D\nvar taken: Array = []\nvar crits: int = 0\nvar frozen: float = 0.0\n" \
+		+ "func take_damage(amount, element: int = 0) -> void:\n\ttaken.append([int(amount), element])\n" \
+		+ "func take_critical_damage(amount, element: int = 0) -> void:\n\tcrits += 1\n\ttake_damage(amount, element)\n" \
+		+ "func freeze(seconds: float) -> void:\n\tfrozen = maxf(frozen, seconds)\n"
+	script.reload()
+	var body := CharacterBody2D.new()
+	body.set_script(script)
+	body.collision_layer = 8
+	body.collision_mask = 0
+	var shape := CollisionShape2D.new()
+	var circle := CircleShape2D.new()
+	circle.radius = 5.0
+	shape.shape = circle
+	body.add_child(shape)
+	body.add_to_group("enemies")
+	parent.add_child(body)
+	body.global_position = at
+	return body
+
+
 func _weapon_hand(parent: Node, at: Vector2) -> Node2D:
 	# A stand-in warrior for the axe: one swing hits for 40 and takes a second.
 	var script := GDScript.new()

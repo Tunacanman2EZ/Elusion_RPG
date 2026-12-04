@@ -313,5 +313,6 @@ func _go_out() -> void:
 
 
 func swarm_reach() -> float:
-	"""How far round it the Endless's swarm needs stand-ins (swarm.gd)."""
-	return radius
+	"""How far round it the Endless's swarm needs stand-ins (swarm.gd) - in
+	the world, so the giant meteor's, scaled (meteor.gd), reaches as far."""
+	return radius * absf(scale.x)

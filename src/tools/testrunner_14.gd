@@ -1491,8 +1491,10 @@ func _test_the_axe_barrier() -> void:
 	check("  and they see its roll: wide and bloody ride the word",
 		rolled != null and bool(rolled.get("wide")) and bool(rolled.get("bloody")))
 	body.queue_free()
-	check("\"ring\" is the last of the kinds, so every number on the wire before it holds",
-		RemoteAttacks.KINDS[RemoteAttacks.KINDS.size() - 1] == "ring" and RemoteAttacks.KINDS.find("laser") == 8)
+	# Appended after the kinds before it - "chain" since 0.181.0 - so every
+	# number on the wire before it holds.
+	check("\"ring\" comes after every kind before it, so every number on the wire before it holds",
+		RemoteAttacks.KINDS.find("ring") == 9 and RemoteAttacks.KINDS.find("laser") == 8)
 	# ---- the warrior ----
 	var code: String = _code_src("res://src/characters/warrior.gd")
 	var tick: String = _func_body(code, "func _physics_process(")
@@ -1615,10 +1617,11 @@ func _test_infinite_mana() -> void:
 	add_child(gm)
 	await get_tree().process_frame
 	var mana: CheckButton = gm.get_node_or_null("%manabutton") as CheckButton
-	var hint: Label = mana.get_parent().get_node_or_null("hint") as Label if mana != null else null
-	check("the switch is in the Testing tab's grid, named and hinted",
-		mana != null and str(mana.get_parent().get_parent().name) == "switchgrid"
-		and mana.text == "Infinite mana" and hint != null and hint.text == "Mana never runs out.")
+	# On the switches' head row since 0.181.0 (ownerpanel.gd HEAD_SWITCH):
+	# in the grid it was a fourth row, and the panel passed the menu bar.
+	check("the switch is on the Testing tab's SWITCHES row, named, its hint in its tooltip",
+		mana != null and str(mana.get_parent().name) == "switchesrow"
+		and mana.text == "Infinite mana" and mana.tooltip_text.contains("never runs out"))
 	if mana != null:
 		gm.call("_sync_god_mode_button")
 		mana.button_pressed = true
@@ -1784,3 +1787,427 @@ func _test_the_gold_staff_rolls() -> void:
 	arena.queue_free()
 	await get_tree().process_frame
 	print("  the gold staff's rolls: done")
+
+
+# =============================================================================
+# THE MAGE'S KIT (0.181.0)
+# =============================================================================
+# The owner: "mage is the weakest character", then of the plan - the charged
+# stalagmite (a tap, the ice lance, circle lasers), chain lightning on
+# right-click with the Meteorite's rain and giant meteor, and the three
+# meteors - "lets build it all and see what happens member to optimize ms
+# also".
+func _test_the_mages_new_kit() -> void:
+	section("THE MAGE'S KIT - the charge, the lance, circle lasers, the chain, the rain, the giant and the three meteors (0.181.0)")
+	const Mage := preload("res://src/characters/mage.gd")
+	const Lasers := preload("res://src/projectiles/circlelasers.gd")
+	const Chain := preload("res://src/projectiles/chainlightning.gd")
+	const Ground := preload("res://src/projectiles/chargedground.gd")
+	const Targets := preload("res://src/shared/targets.gd")
+	# What this test leaves in the scene (spikes still falling, their frost on
+	# the floor) is freed at the end, so the next test counts only its own.
+	var scene_had: int = get_tree().current_scene.get_child_count()
+	var arena := Node2D.new()
+	add_child(arena)
+	var base := Vector2(-131000.0, 77000.0)
+	var mage: Node2D = (load("res://scene/characters/mage.tscn") as PackedScene).instantiate()
+	arena.add_child(mage)
+	mage.set_physics_process(false)
+	mage.global_position = base
+	mage.set("spawn_parent_override", arena)
+	mage.set("equipped", {})
+	mage.set("crit_chance", 0.0)
+	mage.set("max_mana", 1000)
+	mage.set("mana", 1000)
+	var full: float = float(mage.call("hasten", Mage.CHARGE_FULL))
+	var half: float = float(mage.call("hasten", Mage.CHARGE_LANCE))
+
+	# ---- THE CHARGE -----------------------------------------------------------
+	check("a tap, half a charge and a full one: the spike, the lance and the lasers - 20, 30 and 45 mana",
+		int(mage.call("charge_power", half * 0.5)) == Mage.CAST_TAP
+		and int(mage.call("charge_power", half)) == Mage.CAST_LANCE
+		and int(mage.call("charge_power", full)) == Mage.CAST_LASERS
+		and int(mage.call("cast_mana", Mage.CAST_TAP)) == 20 and Mage.LANCE_MANA == 30 and Mage.LASERS_MANA == 45)
+	mage.call("attack_action")
+	check("the attack pressed starts a charge and casts nothing yet",
+		bool(mage.get("charging")) and int(mage.get("mana")) == 1000 and not bool(mage.get("is_casting")))
+	var bar: Node2D = mage.get_node_or_null("chargebar") as Node2D
+	mage.call("_charge_tick", 0.05, true)
+	var hidden_for_a_tap: bool = bar != null and not bar.visible
+	mage.call("_charge_tick", 0.2, true)
+	check("  a bar under the mage shows it filling, once it is held longer than a tap",
+		hidden_for_a_tap and bar.visible and bar.position.y >= 0.0, [bar != null, mage.get("charge_held")])
+	mage.set("is_casting", true)
+	var before_wait: float = float(mage.get("charge_held"))
+	mage.call("_charge_tick", 0.3, true)
+	check("  and it fills only while no cast is cooling down",
+		is_equal_approx(float(mage.get("charge_held")), before_wait))
+	check("  let go before the cooldown is over, it casts nothing, as a press then never did",
+		int(mage.call("_charge_tick", 0.0, false)) == -1 and not bool(mage.get("charging")) and not bar.visible
+		and int(mage.get("mana")) == 1000)
+	mage.set("is_casting", false)
+	mage.call("attack_action")
+	mage.call("_charge_tick", 0.05, true)
+	var spikes_before: int = get_tree().current_scene.get_child_count()
+	check("a tap let go is the spike, for 20", int(mage.call("_charge_tick", 0.0, false)) == Mage.CAST_TAP
+		and int(mage.get("mana")) == 980 and get_tree().current_scene.get_child_count() > spikes_before)
+	mage.set("is_casting", false)
+	mage.call("attack_action")
+	mage.call("_charge_tick", half + 0.01, true)
+	check("half a charge let go is the lance, for 30", int(mage.call("_charge_tick", 0.0, false)) == Mage.CAST_LANCE
+		and int(mage.get("mana")) == 950)
+	mage.set("is_casting", false)
+	mage.set("mana", 40)
+	mage.call("attack_action")
+	mage.call("_charge_tick", 5.0, true)
+	check("  a full charge with mana for the lance and not the lasers is the lance",
+		is_equal_approx(float(mage.get("charge_held")), full)
+		and int(mage.call("_charge_tick", 0.0, false)) == Mage.CAST_LANCE and int(mage.get("mana")) == 10)
+	mage.set("is_casting", false)
+	mage.set("mana", 1000)
+	check("the touch pad's Attack held repeats only with the Meteorite, and its skill is the Chain",
+		not bool(mage.call("touch_attack_repeats")) and str(mage.call("touch_skill_name")) == "Chain")
+	mage.set("equipped", {"weapon": "meteorite"})
+	var meteors_before: int = arena.get_children().filter(func(n: Node) -> bool: return n is Meteor).size()
+	mage.call("attack_action")
+	var meteors_after: int = arena.get_children().filter(func(n: Node) -> bool: return n is Meteor).size()
+	check("  with the Meteorite the press is the meteor at once, nothing charged",
+		bool(mage.call("touch_attack_repeats")) and not bool(mage.get("charging")) and meteors_after > meteors_before)
+	mage.set("equipped", {})
+	mage.set("is_casting", false)
+	for n in arena.get_children():
+		if n is Meteor:
+			n.queue_free()
+
+	# ---- THE ICE LANCE --------------------------------------------------------
+	var lance_at := base + Vector2(0, 3000)
+	mage.global_position = lance_at
+	var marks: Array = Mage.lance_marks(mage, lance_at, lance_at + Vector2(400, 0))
+	var in_line: bool = marks.size() == Mage.LANCE_SPIKES
+	for k in marks.size():
+		in_line = in_line and (marks[k] as Vector2).is_equal_approx(lance_at + Vector2(Mage.LANCE_START + Mage.LANCE_GAP * k, 0))
+	check("the lance: six spikes in a line toward the aim, LANCE_START out and LANCE_GAP apart", in_line, marks)
+	_attack_wall(arena, lance_at + Vector2(100, 0), Vector2(8, 200), 1)
+	for i in 4:
+		await get_tree().physics_frame
+	var walled: Array = Mage.lance_marks(mage, lance_at, lance_at + Vector2(400, 0))
+	check("  stopping at a wall across its way", walled.size() == 3, walled.size())
+	var lane := base + Vector2(0, 3600)
+	mage.global_position = lane
+	var between: CharacterBody2D = _kit_dummy(arena, lane + Vector2(Mage.LANCE_START + Mage.LANCE_GAP * 1.5, 0))
+	for i in 4:
+		await get_tree().physics_frame
+	var spikes: Array = mage.call("cast_lance", lane + Vector2(400, 0))
+	var waits: bool = spikes.size() == Mage.LANCE_SPIKES
+	for k in spikes.size():
+		waits = waits and is_equal_approx(float(spikes[k].get("delay")), Mage.LANCE_STEP * k) \
+			and (spikes[k] as CanvasItem).visible == (k == 0) and is_same(spikes[k].get("struck"), spikes[0].get("struck"))
+	check("  each spike a LANCE_STEP after the one before, unseen until then, all sharing what they hit", waits)
+	for i in 4:
+		await get_tree().physics_frame
+	spikes[1].call("_apply_area_damage")
+	spikes[2].call("_apply_area_damage")
+	check("  a monster under two of its spikes takes one", between.taken.size() == 1, between.taken)
+	spikes[3].call("_physics_process", Mage.LANCE_STEP * 3 + 0.01)
+	check("  and a spike comes down when its turn comes", (spikes[3] as CanvasItem).visible)
+	for spell in spikes:
+		(spell as Node).queue_free()
+
+	# ---- CIRCLE LASERS --------------------------------------------------------
+	var ring_at := base + Vector2(0, 6000)
+	var near: CharacterBody2D = _kit_dummy(arena, ring_at + Vector2(40, 0))
+	var mid: CharacterBody2D = _kit_dummy(arena, ring_at + Vector2(0, 120))
+	var past: CharacterBody2D = _kit_dummy(arena, ring_at + Vector2(-200, 0))
+	var hand: Node2D = _weapon_hand(arena, ring_at + Vector2(0, -300))
+	for i in 4:
+		await get_tree().physics_frame
+	var lasers: Node2D = Lasers.new()
+	lasers.set("damage", 30)
+	lasers.set("caster", hand)
+	arena.add_child(lasers)
+	lasers.global_position = ring_at
+	var ring_pool: Array = [near, mid, past]
+	var t: float = 0.0
+	while t < float(lasers.call("lifetime")) - 0.02:
+		lasers.call("advance", 1.0 / 60.0, ring_pool)
+		t += 1.0 / 60.0
+	check("circle lasers: each of the three rings strikes every monster it passes, once, as far as REACH",
+		near.taken.size() == Lasers.RINGS and mid.taken.size() == Lasers.RINGS and past.taken.is_empty()
+		and near.taken.all(func(h: Array) -> bool: return h[0] == 30 and h[1] == Element.Type.LIGHT),
+		[near.taken, mid.taken, past.taken])
+	check("  and pays the caster the spike's magic XP for each strike",
+		int(hand.get("magic_xp")) == Lasers.MAGIC_XP_ON_HIT * Lasers.RINGS * 2, hand.get("magic_xp"))
+	check("  the Endless's swarm puts stand-ins where it reaches",
+		lasers.is_in_group(&"swarm_focus") and is_equal_approx(float(lasers.call("swarm_reach")), Lasers.REACH))
+	lasers.free()
+	var gold: Node2D = Lasers.new()
+	gold.set("damage", 60)
+	gold.set("critical", true)
+	arena.add_child(gold)
+	gold.global_position = ring_at
+	var crit_before: int = near.crits
+	gold.call("advance", 0.2, ring_pool)
+	check("  a critical cast's rings are gold and its hits critical", near.crits > crit_before)
+	gold.free()
+	var shown_only: Node2D = Lasers.new()
+	shown_only.set("damage", 30)
+	shown_only.set("cosmetic", true)
+	arena.add_child(shown_only)
+	shown_only.global_position = ring_at
+	var near_was: int = near.taken.size()
+	shown_only.call("advance", 0.4, ring_pool)
+	check("  another player's lasers drawn here strike nothing", near.taken.size() == near_was)
+	shown_only.free()
+	mage.global_position = ring_at + Vector2(0, -60)
+	mage.set("crit_chance", 0.0)
+	var cast: Node2D = mage.call("cast_lasers", ring_at + Vector2(30, 10))
+	check("the full charge bursts its rings out of the monster nearest the aim, for a cast's hit",
+		cast != null and cast.global_position.is_equal_approx(Targets.body_point(near))
+		and int(cast.get("damage")) == int(mage.call("cast_damage", false)), cast.global_position if cast else null)
+	cast.free()
+
+	# ---- THE CHAIN -------------------------------------------------------------
+	var row := base + Vector2(0, 9000)
+	mage.global_position = row + Vector2(-200, 0)
+	var links: Array = []
+	for k in 6:
+		links.append(_kit_dummy(arena, row + Vector2(20.0 + 100.0 * k, 0)))
+	for i in 4:
+		await get_tree().physics_frame
+	var found: Array = Chain.chain_targets(mage, row)
+	check("the chain: the monster nearest the aim, then the next nearest, JUMPS times, each once",
+		found.size() == Chain.JUMPS + 1 and found == links.slice(0, Chain.JUMPS + 1), found.size())
+	var unit: int = int(mage.call("cast_damage", false))
+	mage.set("chain_cooldown_left", 0.0)
+	mage.set("mana", 1000)
+	var struck: Dictionary = mage.call("cast_chain", row)
+	var falls: bool = str(struck.get("kind", "")) == "chain"
+	for k in Chain.JUMPS + 1:
+		var h: Array = (links[k] as Node).get("taken")
+		falls = falls and h.size() == 1 and int(h[0][0]) == roundi(unit * Mage.CHAIN_FIRST * pow(Mage.CHAIN_FALLOFF, k)) \
+			and int(h[0][1]) == Element.Type.LIGHTNING
+	check("  CHAIN_FIRST of a cast on the first, CHAIN_FALLOFF less a jump, as lightning - the sixth untouched",
+		falls and links[5].taken.is_empty(), [unit, links[0].taken, links[4].taken])
+	check("  for CHAIN_MANA, once in CHAIN_COOLDOWN",
+		int(mage.get("mana")) == 1000 - Mage.CHAIN_MANA
+		and is_equal_approx(float(mage.get("chain_cooldown_left")), float(mage.call("hasten", Mage.CHAIN_COOLDOWN))))
+	check("  not ready yet, it says when", str(mage.call("chain_refusal")) == "Chain ready in 3s",
+		mage.call("chain_refusal"))
+	mage.set("chain_cooldown_left", 0.0)
+	var nothing: Dictionary = mage.call("cast_chain", row + Vector2(0, 400))
+	check("  nothing near where it was aimed: nothing cast, nothing spent",
+		nothing.is_empty() and int(mage.get("mana")) == 1000 - Mage.CHAIN_MANA)
+	mage.set("mana", 1000)
+	var first_down: Dictionary = mage.call("_chain_click", 0.0, true, row, Chain.SEEK)
+	mage.set("chain_cooldown_left", 0.0)
+	var still_down: Dictionary = mage.call("_chain_click", 0.0, true, row, Chain.SEEK)
+	check("right-click casts it the frame it goes down, not again while held",
+		not first_down.is_empty() and still_down.is_empty())
+	mage.call("_chain_click", 0.0, false, row, Chain.SEEK)
+	var walled_row := base + Vector2(0, 9600)
+	var w0: CharacterBody2D = _kit_dummy(arena, walled_row)
+	var w1: CharacterBody2D = _kit_dummy(arena, walled_row + Vector2(80, 0))
+	_kit_dummy(arena, walled_row + Vector2(180, 0))
+	_attack_wall(arena, walled_row + Vector2(130, 0), Vector2(8, 300), 1)
+	for i in 4:
+		await get_tree().physics_frame
+	var stopped: Array = Chain.chain_targets(mage, walled_row)
+	check("  and it does not jump through a wall", stopped == [w0, w1], stopped.size())
+
+	# ---- THE RAIN AND THE GIANT -------------------------------------------------
+	var rain_at := base + Vector2(0, 12000)
+	mage.global_position = rain_at + Vector2(-250, 0)
+	var centre: CharacterBody2D = _kit_dummy(arena, rain_at)
+	var ways: Array = []
+	for k in Chain.RAIN_WAYS:
+		ways.append(_kit_dummy(arena, rain_at + Vector2.from_angle(TAU * (k + 0.5) / Chain.RAIN_WAYS) * 100.0))
+	var further: CharacterBody2D = _kit_dummy(arena, rain_at + Vector2.from_angle(TAU * 0.5 / Chain.RAIN_WAYS) * 180.0)
+	for i in 4:
+		await get_tree().physics_frame
+	var spread: Array = Chain.rain_targets(mage, centre)
+	check("the rain: from the first monster to the nearest in each of eight directions",
+		spread.size() == Chain.RAIN_WAYS and not spread.has(further) and not spread.has(centre), spread.size())
+	mage.set("equipped", {"weapon": "meteorite"})
+	mage.set("rain_chance", 1.0)
+	mage.set("giant_chance", 0.0)
+	mage.set("chain_cooldown_left", 0.0)
+	mage.set("mana", 1000)
+	var rained: Dictionary = mage.call("cast_chain", rain_at)
+	var each: int = int(ways[0].taken[0][0]) if not ways[0].taken.is_empty() else -1
+	var top: int = int(centre.taken[0][0]) if not centre.taken.is_empty() else -1
+	check("  with the Meteorite, one right-click in ten: RAIN_FIRST on the first, RAIN_EACH on each of the eight",
+		str(rained.get("kind", "")) == "rain" and (rained.get("struck", []) as Array).size() == Chain.RAIN_WAYS + 1
+		and ways.all(func(d: Node) -> bool: return (d.get("taken") as Array).size() == 1)
+		and further.taken.is_empty() and absi(top - each * 2) <= 1, [top, each])
+	mage.set("rain_chance", 0.0)
+	mage.set("giant_chance", 1.0)
+	mage.set("chain_cooldown_left", 0.0)
+	var giant_at := base + Vector2(0, 15000)
+	mage.global_position = giant_at + Vector2(-300, 0)
+	var crushed: CharacterBody2D = _kit_dummy(arena, giant_at + Vector2(100, 0))
+	var called: Dictionary = mage.call("cast_chain", giant_at)
+	var giant: Meteor = called.get("made") as Meteor
+	check("  and one in a hundred, THE GIANT METEOR: GIANT_MULT casts, three times the size",
+		str(called.get("kind", "")) == "giant" and giant != null and giant.giant
+		and giant.explosion_damage == roundi(giant.crater_hit * Mage.GIANT_MULT)
+		and giant.scale.is_equal_approx(Vector2.ONE * Meteor.GIANT_SCALE)
+		and is_equal_approx(giant.hit_reach(), Meteor.HIT_RADIUS * Meteor.GIANT_SCALE)
+		and is_equal_approx(giant.fall_seconds, Meteor.GIANT_FALL), called)
+	if giant != null:
+		giant.set_physics_process(false)
+		for i in 4:
+			await get_tree().physics_frame
+		giant.advance(giant.fall_seconds + 0.01)
+		var before_the_wave: int = crushed.taken.size()
+		for i in 20:
+			giant.advance(Meteor.GIANT_WAVE / 10.0)
+		var craters: Array = arena.get_children().filter(func(n: Node) -> bool: return n is BurningCrater)
+		var crater: BurningCrater = craters[-1] if not craters.is_empty() else null
+		check("  it lands on what stands a hundred pixels off - its hit going out over GIANT_WAVE - and burns as wide, from an ordinary cast",
+			before_the_wave == 0 and crushed.taken.size() == 1 and int(crushed.taken[0][0]) == giant.explosion_damage
+			and crater != null and is_equal_approx(crater.radius * crater.scale.x, giant.hit_reach())
+			and is_equal_approx(crater.swarm_reach(), giant.hit_reach()) and crater.hit_damage == giant.crater_hit,
+			crushed.taken)
+	mage.set("giant_chance", Mage.GIANT_CHANCE)
+	mage.set("rain_chance", Mage.RAIN_CHANCE)
+	check("  both rolled from their chances, or every time with the owner panel's switches",
+		_func_body(_code_src("res://src/characters/mage.gd"), "func cast_chain(").contains("meteorite and (rare_forced() or randf() < giant_chance)")
+		and _func_body(_code_src("res://src/characters/mage.gd"), "func cast_chain(").contains("meteorite and (common_forced() or randf() < rain_chance)")
+		and is_equal_approx(Mage.GIANT_CHANCE, 0.01) and is_equal_approx(Mage.RAIN_CHANCE, 0.1))
+
+	# ---- THE THREE METEORS -------------------------------------------------------
+	mage.set("double_cast_chance", 0.0)
+	var kinds: Dictionary = {}
+	var sky := base + Vector2(0, 18000)
+	for i in 120:
+		var dropped: Array = mage.call("call_meteor", sky)
+		for m in dropped:
+			kinds[int(m.element)] = int(kinds.get(int(m.element), 0)) + 1
+			m.free()
+	check("each meteor is fire, ice or lightning, a third each",
+		kinds.size() == Meteor.KINDS and kinds.values().all(func(n: int) -> bool: return n > 20), kinds)
+	var ice_at := base + Vector2(0, 21000)
+	var chilled: CharacterBody2D = _kit_dummy(arena, ice_at + Vector2(12, 0))
+	var warm: CharacterBody2D = _kit_dummy(arena, ice_at + Vector2(Meteor.HIT_RADIUS + 30.0, 0))
+	var ice: Meteor = (load("res://scene/projectiles/meteor.tscn") as PackedScene).instantiate()
+	ice.element = Meteor.ICE
+	ice.explosion_damage = 50
+	ice.caster = hand
+	arena.add_child(ice)
+	ice.global_position = ice_at
+	ice.set_physics_process(false)
+	for i in 4:
+		await get_tree().physics_frame
+	var fires_before: int = arena.get_children().filter(func(n: Node) -> bool: return n is BurningCrater).size()
+	ice.advance(ice.fall_seconds + 0.01)
+	check("an ice meteor falls frost-blue, hits, and freezes what it hits for ICE_FREEZE - and leaves no fire",
+		chilled.taken.size() == 1 and is_equal_approx(chilled.frozen, Meteor.ICE_FREEZE) and is_zero_approx(warm.frozen)
+		and arena.get_children().filter(func(n: Node) -> bool: return n is BurningCrater).size() == fires_before
+		and ice.palette()["arc"] == Meteor.PALETTES[Meteor.ICE]["arc"], [chilled.taken, chilled.frozen, warm.frozen])
+	var shock_at := base + Vector2(0, 24000)
+	_kit_dummy(arena, shock_at + Vector2(12, 0))
+	var shock: Meteor = (load("res://scene/projectiles/meteor.tscn") as PackedScene).instantiate()
+	shock.element = Meteor.SHOCK
+	shock.explosion_damage = 50
+	shock.caster = hand
+	arena.add_child(shock)
+	shock.global_position = shock_at
+	shock.set_physics_process(false)
+	for i in 4:
+		await get_tree().physics_frame
+	shock.advance(shock.fall_seconds + 0.01)
+	var grounds: Array = arena.get_children().filter(func(n: Node) -> bool: return str(n.name).begins_with("chargedground"))
+	check("a lightning meteor leaves the ground charged, zapping ZAP_SHARE of its hit",
+		grounds.size() == 1 and int(grounds[0].get("damage")) == roundi(50 * Ground.ZAP_SHARE), grounds.size())
+	var zap_at := base + Vector2(0, 27000)
+	var zapped: Array = []
+	for k in 4:
+		zapped.append(_kit_dummy(arena, zap_at + Vector2(10.0 + 12.0 * k, 0)))
+	var ground: Node2D = Ground.spawn(arena, zap_at, 50, false, hand)
+	var other_patch: Node2D = Ground.spawn(arena, zap_at, 50, false, hand)
+	ground.call("advance", 0.01, zapped)
+	other_patch.call("advance", 0.01, zapped)
+	check("  the ZAPS nearest in it at once, as lightning - and a second patch on them zaps only one the first left",
+		zapped.all(func(d: Node) -> bool: return (d.get("taken") as Array) == [[10, Element.Type.LIGHTNING]])
+		and int(ground.get("zaps_made")) == Ground.ZAPS and int(other_patch.get("zaps_made")) == 1,
+		[zapped[0].taken, zapped[3].taken, other_patch.get("zaps_made")])
+	ground.call("advance", Ground.SECONDS, [])
+	check("  and the charge runs out after SECONDS", ground.is_queued_for_deletion())
+	other_patch.free()
+
+	# A real monster, frozen.
+	var sprite: BaseEnemy = (load("res://scene/enemy/firesprite.tscn") as PackedScene).instantiate()
+	arena.add_child(sprite)
+	sprite.global_position = base + Vector2(0, 30000)
+	sprite.set_physics_process(false)
+	sprite.freeze(1.0)
+	var look: AnimatedSprite2D = sprite.get_node_or_null("animatedsprite2d") as AnimatedSprite2D
+	var held_still: bool = bool(sprite.call("_frozen_tick", 0.6))
+	var frost: Sprite2D = look.get_node_or_null(BaseEnemy.FROST_NODE) as Sprite2D if look != null else null
+	check("a monster frozen stands still, its picture stopped and frosted over - its own frame, in FROZEN_TINT",
+		sprite.is_frozen() and held_still and look != null and not look.is_playing()
+		and frost != null and frost.texture == look.sprite_frames.get_frame_texture(look.animation, look.frame)
+		and frost.material == BaseEnemy.frost_material())
+	var thawed: bool = not bool(sprite.call("_frozen_tick", 0.5))
+	check("  and thaws when its time is up", thawed and not sprite.is_frozen() and look.is_playing()
+		and (look.get_node_or_null(BaseEnemy.FROST_NODE) == null or look.get_node(BaseEnemy.FROST_NODE).is_queued_for_deletion()))
+	sprite.add_to_group(&"unpushable")
+	sprite.freeze(1.0)
+	check("  a boss holds its ground", not sprite.is_frozen())
+	sprite.free()
+
+	# ---- THE PICTURES ------------------------------------------------------------
+	var was_shown: Variant = Settings.get_value("others_attacks")
+	Settings.set_value("others_attacks", true)
+	var picture := Node2D.new()
+	arena.add_child(picture)
+	var pic_at := base + Vector2(0, 33000)
+	picture.global_position = pic_at + Vector2(-200, 0)
+	var stand_in: CharacterBody2D = _kit_dummy(arena, pic_at + Vector2(8, 0))
+	for i in 4:
+		await get_tree().physics_frame
+	check("on the wire: \"chain\" the last kind, and a meteor's kind in its flags",
+		RemoteAttacks.KINDS[-1] == "chain" and RemoteAttacks.meteor_element(RemoteAttacks.meteor_flags(Meteor.ICE, false)) == Meteor.ICE
+		and RemoteAttacks.meteor_element(RemoteAttacks.meteor_flags(Meteor.SHOCK, false)) == Meteor.SHOCK
+		and RemoteAttacks.meteor_element(RemoteAttacks.meteor_flags(Meteor.FIRE, true)) == Meteor.FIRE
+		and RemoteAttacks.meteor_flags(Meteor.FIRE, true) & RemoteAttacks.FLAG_GIANT != 0)
+	var seen: Array = RemoteAttacks.fire(picture, ["meteor", 0, picture.global_position.x, picture.global_position.y,
+		pic_at.x, pic_at.y, 0, RemoteAttacks.FLAG_ICE])
+	var ice_pic: Meteor = seen[0] as Meteor if not seen.is_empty() else null
+	if ice_pic != null:
+		ice_pic.set_physics_process(false)
+		ice_pic.advance(ice_pic.fall_seconds + 0.01)
+	check("another player's ice meteor freezes the monsters this game runs, and hits nothing",
+		ice_pic != null and ice_pic.cosmetic and ice_pic.element == Meteor.ICE
+		and is_equal_approx(stand_in.frozen, Meteor.ICE_FREEZE) and stand_in.taken.is_empty())
+	var drawn_before: int = get_tree().current_scene.get_child_count()
+	RemoteAttacks.fire(picture, ["stalag", 0, picture.global_position.x, picture.global_position.y,
+		pic_at.x + 300.0, pic_at.y, 0, RemoteAttacks.FLAG_LANCE])
+	var lance_pics: Array = get_tree().current_scene.get_children().slice(drawn_before).filter(
+		func(n: Node) -> bool: return "delay" in n and n.get("cosmetic") == true)
+	check("  their lance is six spikes, one after another, touching nothing",
+		lance_pics.size() == Mage.LANCE_SPIKES and is_equal_approx(float(lance_pics[-1].get("delay")), Mage.LANCE_STEP * 5),
+		lance_pics.size())
+	for n in lance_pics:
+		n.queue_free()
+	var rings: Array = RemoteAttacks.fire(picture, ["stalag", 0, picture.global_position.x, picture.global_position.y,
+		pic_at.x, pic_at.y, 0, RemoteAttacks.FLAG_LASERS])
+	check("  their lasers, rings that strike nothing",
+		not rings.is_empty() and rings[0].get("cosmetic") == true and rings[0].get_script() == Lasers)
+	for n in rings:
+		n.queue_free()
+	var bolts: Array = RemoteAttacks.fire(picture, ["chain", 0, picture.global_position.x, picture.global_position.y,
+		pic_at.x, pic_at.y, 0, 0])
+	check("  and their chain, found again from the first monster on this game's copies",
+		not bolts.is_empty() and (bolts[0].get("links") as Array).size() >= 1 and stand_in.taken.is_empty())
+	for n in bolts:
+		n.queue_free()
+	Settings.set_value("others_attacks", was_shown)
+	mage.queue_free()
+	arena.queue_free()
+	for n in get_tree().current_scene.get_children().slice(scene_had):
+		n.queue_free()
+	for mark in get_tree().get_nodes_in_group("blastmarks"):
+		mark.queue_free()
+	await get_tree().process_frame
+	print("  the mage's kit: done")

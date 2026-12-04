@@ -569,10 +569,14 @@ func _ready() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	# FROZEN (0.181.0): counted down here, a mirror's too, for its tint.
+	var frozen: bool = _frozen_tick(_delta)
 	# A MIRROR DOES NOT THINK. Another game runs this monster; this one only
 	# eases it toward where that game last said it was. See SHARED MONSTERS.
 	if net_mirror:
 		_net_follow(_delta)
+		return
+	if frozen:
 		return
 	if _dozes():
 		return
@@ -1481,6 +1485,96 @@ static var _seats: Dictionary = {}
 var _seat_target: int = 0
 var _seat_due_tick: int = 0
 var _seat_now: bool = false
+
+# FROZEN (0.181.0). The owner, of the Meteorite: "we could freeze the ground
+# before one hits in freeze all enemies near by", and "freeze is not new ...
+# when ice monsters hit you 3 times your frozen 1 sec" - so a monster is
+# frozen as a player is (statuseffects.gd FROZEN): for `seconds` it does not
+# move, think or attack, its picture stopped on its frame and frosted - a
+# copy of the frame over it in FROZEN_TINT (the `frost` child, drawn as the
+# hit flash is, hitflash.gd: an element's recolour shader drops a sprite's
+# own modulate, so a tint there showed on nothing but the plain monsters). An attack
+# under way waits with its frame. Bosses ("unpushable") hold their ground, as
+# from the meteor's pull. The game that runs a monster freezes it: an ice
+# meteor freezes, in each game, the monsters that game runs - a picture of
+# another player's too (meteor.gd) - so a party sees one freeze with nothing
+# new on the wire; a mirror's freeze is its tint, the leader holding it still.
+const FROZEN_TINT := Color(0.62, 0.86, 1.0, 0.6)
+const FROST_NODE := "frost"
+const FROST_SHADER := """shader_type canvas_item;
+uniform vec4 tint : source_color = vec4(0.62, 0.86, 1.0, 0.6);
+void fragment() {
+	COLOR = vec4(tint.rgb, COLOR.a * tint.a);
+}
+"""
+static var _frost_material: ShaderMaterial = null
+var _frozen_left: float = 0.0
+
+
+func freeze(seconds: float) -> void:
+	"""FROZEN for `seconds` (the longer of this and any left)."""
+	if seconds <= 0.0 or is_in_group(&"unpushable") or _death_resolved or hp <= 0:
+		return
+	var was: bool = _frozen_left > 0.0
+	_frozen_left = maxf(_frozen_left, seconds)
+	if not was:
+		_show_frozen(true)
+
+
+func is_frozen() -> bool:
+	return _frozen_left > 0.0
+
+
+func _frozen_tick(delta: float) -> bool:
+	"""True while frozen this tick; thawed, the picture plays on."""
+	if _frozen_left <= 0.0:
+		return false
+	_frozen_left -= delta
+	velocity = Vector2.ZERO
+	if _frozen_left <= 0.0:
+		_frozen_left = 0.0
+		_show_frozen(false)
+		return false
+	return true
+
+
+func _show_frozen(on: bool) -> void:
+	var sprite: AnimatedSprite2D = get_node_or_null("animatedsprite2d") as AnimatedSprite2D
+	if sprite == null:
+		return
+	var frost: Sprite2D = sprite.get_node_or_null(FROST_NODE) as Sprite2D
+	if not on:
+		if frost != null:
+			frost.queue_free()
+		if not _death_resolved:
+			sprite.play()
+		return
+	sprite.pause()
+	if frost == null:
+		frost = Sprite2D.new()
+		frost.name = FROST_NODE
+		frost.material = frost_material()
+		sprite.add_child(frost)
+	var frames: SpriteFrames = sprite.sprite_frames
+	if frames != null and frames.has_animation(sprite.animation) and sprite.frame < frames.get_frame_count(sprite.animation):
+		frost.texture = frames.get_frame_texture(sprite.animation, sprite.frame)
+	frost.centered = sprite.centered
+	frost.offset = sprite.offset
+	frost.flip_h = sprite.flip_h
+	frost.flip_v = sprite.flip_v
+
+
+static func frost_material() -> ShaderMaterial:
+	"""FROZEN's frost: the frame's shape in FROZEN_TINT. One for every
+	monster, so frozen ones are drawn together."""
+	if _frost_material == null:
+		var shader := Shader.new()
+		shader.code = FROST_SHADER
+		_frost_material = ShaderMaterial.new()
+		_frost_material.shader = shader
+		_frost_material.set_shader_parameter("tint", FROZEN_TINT)
+	return _frost_material
+
 # THE CROWD WAITING SHOWS NOTHING (0.180.0). The owner, of the GM panel's
 # Spawn: "when i spawn enemies from gm panel they all have health bars etc"
 # - every spawn notices from 900 px, so every one is after him at once, and

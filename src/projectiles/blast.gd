@@ -47,6 +47,8 @@ const MARK_SECONDS := 4.0
 # seconds. See Player.shake_camera() for why these are small.
 const SHAKE := {
 	&"meteor": Vector2(2.0, 0.22),
+	&"frostmeteor": Vector2(2.0, 0.22),
+	&"shockmeteor": Vector2(2.0, 0.22),
 	&"dynamite": Vector2(1.5, 0.18),
 	&"stalagmite": Vector2(0.6, 0.1),
 }
@@ -63,6 +65,13 @@ var _life: float = 1.4
 # Built textures, shared by every blast. Generating a 32x32 image is cheap, but
 # not free, and a meteor shower would make the same ones a dozen times a second.
 static var _texture_cache: Dictionary = {}
+
+# How many times its size it is drawn (spawn_grown()): the GIANT METEOR's
+# (0.181.0) - built at an ordinary meteor's size, from the textures already
+# made for those, and scaled, rather than a crater three times the size drawn
+# a pixel at a time in GDScript on the frame it lands (zz kitbench: about
+# 50 ms the first time).
+var grown: float = 1.0
 
 
 # =============================================================================
@@ -87,6 +96,22 @@ static func spawn(parent: Node, at: Vector2, blast_kind: StringName, blast_radiu
 	return blast
 
 
+static func spawn_grown(parent: Node, at: Vector2, blast_kind: StringName, blast_radius: float,
+		shake: bool, times: float) -> Blast:
+	"""A blast of `blast_radius`, drawn `times` its size, its mark too."""
+	var blast := Blast.new()
+	blast.kind = blast_kind
+	blast.radius = blast_radius
+	blast.shakes = shake
+	blast.grown = times
+	blast.scale = Vector2.ONE * times
+	parent.add_child(blast)
+	blast.global_position = at
+	blast.reset_physics_interpolation()
+	blast._build()
+	return blast
+
+
 func _build() -> void:
 	z_as_relative = false
 	z_index = 5
@@ -106,6 +131,19 @@ func _build() -> void:
 		_burst(_mist(), 7, 0.9, Vector2(6, 18), 0.8, 1.3, -10.0, puff, 0.04)
 		_burst(_shards(), 14, 0.55, Vector2(45, 100), 1.0, 2.0, 230.0)
 		_burst(_glints(), 9, 0.8, Vector2(8, 26), 1.0, 1.0, -8.0)
+	elif kind == &"frostmeteor":
+		# THE ICE METEOR (0.181.0, meteor.gd): the stone's dust and rocks in a
+		# cloud of mist and ice - no fire.
+		_burst(_mist(), 8, 1.0, Vector2(8, 22), 1.0, 1.6, -10.0, puff, 0.04)
+		_burst(_shards(), 18, 0.6, Vector2(50, 120), 1.0, 2.0, 230.0)
+		_burst(_dust(), 12, 0.9, Vector2(25, 70), 0.7, 1.5, 0.0, puff)
+		_burst(_rocks(), 12, 0.7, Vector2(60, 130), 2.0, 3.0, 260.0)
+	elif kind == &"shockmeteor":
+		# THE LIGHTNING METEOR: its dust and rocks, and violet sparks.
+		_burst(_smoke(), 5, 1.1, Vector2(6, 16), 1.0, 1.6, -16.0, puff, 0.12)
+		_burst(_volts(), 18, 0.45, Vector2(80, 160), 1.0, 1.0, 60.0)
+		_burst(_dust(), 14, 0.9, Vector2(25, 70), 0.7, 1.5, 0.0, puff)
+		_burst(_rocks(), 12, 0.7, Vector2(60, 130), 2.0, 3.0, 260.0)
 	elif kind == &"meteor":
 		_burst(_smoke(), 6, 1.3, Vector2(6, 16), 1.0, 1.8, -16.0, puff, 0.12)
 		_burst(_fire(), 8, 0.3, Vector2(10, 30), 0.8, 1.4, 0.0, puff)
@@ -131,7 +169,8 @@ func _flash() -> void:
 	var flash := Sprite2D.new()
 	flash.name = "flash"
 	flash.texture = Blast.disc_texture(int(radius * 0.6), Color(0.92, 0.98, 1.0), Color(0.55, 0.82, 1.0)) \
-		if kind == &"stalagmite" else Blast.disc_texture(int(radius * 0.6), Color(1.0, 1.0, 0.9), Color(1.0, 0.8, 0.45))
+		if _icy() else (Blast.disc_texture(int(radius * 0.6), Color(1.0, 1.0, 0.95), Color(0.65, 0.55, 1.0))
+		if kind == &"shockmeteor" else Blast.disc_texture(int(radius * 0.6), Color(1.0, 1.0, 0.9), Color(1.0, 0.8, 0.45)))
 	add_child(flash)
 	var t := flash.create_tween()
 	t.tween_interval(0.05)
@@ -144,8 +183,10 @@ func _ring() -> void:
 	var ring := BlastRing.new()
 	ring.name = "ring"
 	ring.reach = radius * 1.35
-	if kind == &"stalagmite":
+	if _icy():
 		ring.colour = Color(0.75, 0.92, 1.0, 0.9)
+	elif kind == &"shockmeteor":
+		ring.colour = Color(0.82, 0.76, 1.0, 0.9)
 	else:
 		ring.colour = Color(1.0, 0.9, 0.7, 0.9) if kind == &"dynamite" else Color(0.85, 0.8, 0.7, 0.9)
 	add_child(ring)
@@ -156,11 +197,13 @@ func _leave_mark() -> void:
 	# outlive the fire above it by a few seconds and fade on its own.
 	var mark := Sprite2D.new()
 	mark.name = "blastmark"
-	if kind == &"stalagmite":
+	if _icy():
 		mark.texture = Blast.frost_texture(int(radius))
 	else:
-		mark.texture = Blast.crater_texture(int(radius)) if kind == &"meteor" else Blast.scorch_texture(int(radius))
+		mark.texture = Blast.crater_texture(int(radius)) if kind == &"meteor" or kind == &"shockmeteor" \
+			else Blast.scorch_texture(int(radius))
 	mark.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	mark.scale = Vector2.ONE * grown
 	mark.z_as_relative = false
 	mark.z_index = -2
 	mark.add_to_group("blastmarks")
@@ -171,10 +214,10 @@ func _leave_mark() -> void:
 	var t := mark.create_tween()
 	t.tween_interval(MARK_SECONDS * 0.6)
 	t.tween_property(mark, "modulate:a", 0.0, MARK_SECONDS * 0.4)
-	if kind == &"stalagmite":
+	if _icy():
 		# FROST MELTS: it glints while it lasts, and draws in as it fades.
 		mark.add_child(_twinkles())
-		t.parallel().tween_property(mark, "scale", Vector2(0.7, 0.7), MARK_SECONDS * 0.4)
+		t.parallel().tween_property(mark, "scale", Vector2(0.7, 0.7) * grown, MARK_SECONDS * 0.4)
 	t.tween_callback(mark.queue_free)
 
 
@@ -230,7 +273,7 @@ func _burst(colours: Gradient, amount: int, lifetime: float, velocity: Vector2,
 	# Each particle a little different in shade and in how long it lasts, so
 	# a burst of them reads as a mottled cloud and not one flat blob.
 	# Ice is mottled cold, not warm.
-	p.color_initial_ramp = _ramp([[0.0, Color(1, 1, 1)], [1.0, Color(0.8, 0.88, 0.95)]]) if kind == &"stalagmite" \
+	p.color_initial_ramp = _ramp([[0.0, Color(1, 1, 1)], [1.0, Color(0.8, 0.88, 0.95)]]) if _icy() \
 		else _ramp([[0.0, Color(1, 1, 1)], [1.0, Color(0.82, 0.74, 0.7)]])
 	p.lifetime_randomness = 0.35
 	p.texture = texture
@@ -270,6 +313,17 @@ static func _ramp(stops: Array) -> Gradient:
 func _fire() -> Gradient:
 	return _ramp([[0.0, Color(1.0, 0.97, 0.7)], [0.25, Color(1.0, 0.72, 0.2)],
 		[0.6, Color(0.9, 0.3, 0.08)], [1.0, Color(0.3, 0.12, 0.08, 0.0)]])
+
+
+func _icy() -> bool:
+	"""Ice, not fire: the spike's shatter and the ice meteor's (0.181.0)."""
+	return kind == &"stalagmite" or kind == &"frostmeteor"
+
+
+func _volts() -> Gradient:
+	# The lightning meteor's sparks (0.181.0): white, then violet.
+	return _ramp([[0.0, Color(1.0, 1.0, 0.95)], [0.5, Color(0.78, 0.7, 1.0)],
+		[1.0, Color(0.45, 0.3, 1.0, 0.0)]])
 
 
 func _sparks() -> Gradient:
