@@ -4802,7 +4802,7 @@ func _test_map_landmarks() -> void:
 	# AT LEAST, not exactly: a second bank should not fail the suite. The exact
 	# numbers are the two zeroes, below.
 	var areas := {
-		"res://scene/elusion.tscn":   ["shop", "bank", "cooking", "fishing", "teleport", "exit"],
+		"res://scene/elusion.tscn":   ["shop", "bank", "cooking", "fishing", "exit"],
 		"res://scene/field.tscn":     ["ladder"],
 		"res://scene/bossarena.tscn": ["boss"],
 	}

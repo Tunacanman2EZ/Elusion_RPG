@@ -1995,11 +1995,15 @@ func _walk_area(area: Node, probe: CharacterBody2D, feet_offset: Vector2, radius
 
 	# Where players arrive: every FieldPortal marker, the town's playerspawn, and
 	# the "player" container a player stands on when no marker is named.
+	# The container only where the area has no playerspawn: the town puts every
+	# player at its playerspawn (elusion.gd), never at the container - since
+	# 0.185.0 that is in the black, the island it stood on gone.
 	var starts: Array = []
+	var has_spawn: bool = area.get_node_or_null("playerspawn") != null
 	for node in area.find_children("*", "Node2D", true, false):
 		if ("portal_id" in node and str(node.portal_id) != "") \
 				or (node.name == "playerspawn" and node.get_parent() == area) \
-				or (node.name == "player" and node.get_parent() != null and node.get_parent().name == "ysortworld"):
+				or (not has_spawn and node.name == "player" and node.get_parent() != null and node.get_parent().name == "ysortworld"):
 			starts.append({"name": str(node.get("portal_id")) if "portal_id" in node else str(node.name),
 				"at": _area_xform(node, area).origin})
 

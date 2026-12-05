@@ -3224,31 +3224,38 @@ func _test_the_phone_screen_is_the_games() -> void:
 # =============================================================================
 
 func _test_the_way_to_the_first_fight() -> void:
-	section("THE WAY TO THE FIRST FIGHT - a pointer to the next portal, then the first enemy, until the first kill (0.92.0)")
+	section("THE WAY TO THE FIRST FIGHT - a pointer to the first enemy, in town or a field, until the first kill (0.92.0; the town's own fight 0.185.0)")
 	var GuideScript := preload("res://src/ui/guide.gd")
 	check("shown for a new character, gone after the first kill (level 1 with no XP; any XP or level means a kill)",
 		GuideScript.wanted(1, 0) and not GuideScript.wanted(1, 5) and not GuideScript.wanted(2, 0))
-	# The town as it is built: both portals read from elusion.tscn, so moving
-	# one in the editor is what this checks against.
+	# THE TOWN'S FIRST FIGHT (0.185.0): read from elusion.tscn as it is built,
+	# so a change in the editor is what this checks against.
 	var town: Node = (load("res://scene/elusion.tscn") as PackedScene).instantiate()
 	add_child(town)
 	await get_tree().process_frame
-	var square: Node2D = GuideScript._portal(town, GuideScript.TownPortalSquare)
 	var field: Node2D = GuideScript._portal(town, GuideScript.TownPortalField)
 	var spawn: Node2D = town.get_node_or_null("playerspawn") as Node2D
-	var arrive: Node2D = town.find_child("destinationpoint", true, false) as Node2D
-	check("the town has both portals, by name, each with its picture", square != null and field != null
-		and square.name == GuideScript.PORTAL_PICTURE and field.name == GuideScript.PORTAL_PICTURE)
-	if square != null and field != null and spawn != null and arrive != null:
-		var s: Vector2 = square.global_position
-		var f: Vector2 = field.global_position
-		var on_the_road: Vector2 = spawn.global_position.lerp(s, 0.8)
-		var by_the_field_portal: Vector2 = f + (f - s).normalized() * 30.0
-		check("  from where a character appears, and walking to it, the next step is the portal to the square",
-			GuideScript.town_step(spawn.global_position, s, f) == 0 and GuideScript.town_step(on_the_road, s, f) == 0)
-		check("  from where that portal lands, and at the Big Field's portal, the next step is the Big Field",
-			GuideScript.town_step(arrive.global_position, s, f) == 1 and GuideScript.town_step(by_the_field_portal, s, f) == 1,
-			[arrive.global_position, s, f])
+	var ground: TileMapLayer = town.get_node_or_null("ground") as TileMapLayer
+	check("the town has the Big Field's portal, by name, with its picture", field != null
+		and field.name == GuideScript.PORTAL_PICTURE)
+	check("  the first portal is gone (the owner: \"need to remove portal 1\"): the Big Field's is the town's only one",
+		town.find_child("teleportnextarea", true, false) == null and town.find_children("teleporter", "", true, false).size() == 1)
+	var on_floor: bool = spawn != null and ground != null and ground.get_cell_source_id(
+		ground.local_to_map(ground.to_local(spawn.global_position))) != -1
+	var far_from_field: bool = spawn != null and field != null and spawn.global_position.distance_to(field.global_position) > 600.0
+	check("  a character appears on the floor, in the room the first portal stood in, far from the Big Field's portal",
+		on_floor and far_from_field, [spawn.global_position if spawn != null else null, on_floor])
+	var monsters: Array = []
+	var enemies: Node = town.get_node_or_null("ysortworld/enemies")
+	if enemies != null:
+		for child in enemies.get_children():
+			if child.is_in_group(&"enemies") or child.has_method("take_damage"):
+				monsters.append(child)
+	check("  its first fight: a monster in ysortworld/enemies (sorted with the player), and a respawner to bring it back",
+		not monsters.is_empty() and town.get_node_or_null("enemyrespawner") != null, monsters)
+	var find_src: String = _func_body(_code_src("res://src/ui/guide.gd"), "func _find_target(")
+	check("  in town the » points at the nearest monster, and at the Big Field's portal while none stands",
+		find_src.contains("area == \"elusion\" or area == \"bigfield\"") and find_src.contains("target = _portal(scene, TownPortalField)"))
 	town.queue_free()
 	await get_tree().process_frame
 	var far: Dictionary = GuideScript.place(Vector2(100, 100), Vector2(600, 100))

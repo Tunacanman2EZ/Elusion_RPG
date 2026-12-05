@@ -2320,8 +2320,14 @@ func _test_spawns_stay_on_the_town_ground() -> void:
 		return
 	var ground: TileMapLayer = tiles[0]
 	var used: Rect2i = ground.get_used_rect()
-	# A corner of the town: most of the ring round it is off the ground.
-	var corner: Vector2 = ground.to_global(ground.map_to_local(used.position + Vector2i(2, 2)))
+	# A corner of the town: most of the ring round it is off the ground. The
+	# top row's first cell, not the used rect's corner - since 0.185.0 the
+	# town's ground is no rectangle, and that corner is in the black.
+	var first: Vector2i = used.end
+	for cell in ground.get_used_cells():
+		if cell.y < first.y or (cell.y == first.y and cell.x < first.x):
+			first = cell
+	var corner: Vector2 = ground.to_global(ground.map_to_local(first + Vector2i(1, 1)))
 	var placed: int = 0
 	var wrong: Array = []
 	for n in 60:

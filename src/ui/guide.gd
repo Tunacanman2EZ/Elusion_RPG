@@ -7,17 +7,19 @@
 # game's own font circles the character, turned toward the next step, with
 # its name under it:
 #
-#   town, the spawn side   the portal to the town square, south of the spawn
-#   town, the square side  the portal to the Big Field, at the square's north
-#   a field                the nearest monster ("Your first enemy")
+#   town      the nearest monster ("Your first enemy") - the town's first
+#             fight is past the shrine new characters appear at; with none
+#             standing (one is coming back), the portal to the Big Field
+#   a field   the nearest monster
 #
-# THE TOWN IS ONE AREA WITH A WALL ACROSS IT. Both portals stand on one
-# north-south line, the square's portal (teleportnextarea) south of the
-# spawn and the Big Field's (leavetown) south of that again, but the wall
-# between them means the nearer one is not the next one. The side of the
-# line halfway between the two portals says which half the character is in
-# (town_step()). The portals are found by name, so moving one in the editor
-# moves the pointer with it.
+# THE TOWN'S FIRST FIGHT (0.185.0). The owner rebuilt the town: the island
+# a character woke on and its portal to the square are gone; a character
+# appears in the small room where that portal stood (the town's shrine, in
+# the owner's story), and the paths from it lead past an earth slime to the
+# square.
+# Before that the town had two halves and a portal between them, and the
+# guide worked out which half the character stood in. The Big Field's
+# portal is found by name, so moving it in the editor moves the pointer.
 #
 # STEADY (0.112.1). The owner: "the arrow pointing to the first enemy
 # jitters". It was placed from get_global_transform_with_canvas(): the camera
@@ -39,12 +41,10 @@
 # class_name, so a fresh checkout needs no editor rescan.
 extends Control
 
-const TownPortalSquare := "teleportnextarea"
 const TownPortalField := "leavetown"
 # The visible portal is the Area2D's "teleporter" sprite, well below its root.
 const PORTAL_PICTURE := "teleporter"
 
-const WORDS_SQUARE := "Portal to the town square"
 const WORDS_FIELD := "Portal to the Big Field"
 const WORDS_ENEMY := "Your first enemy"
 
@@ -118,14 +118,6 @@ static func wanted(level: int, xp: int) -> bool:
 	return level <= 1 and xp <= 0
 
 
-static func town_step(player: Vector2, square_portal: Vector2, field_portal: Vector2) -> int:
-	"""0: the square's portal is next; 1: the Big Field's. The side of the line
-	halfway between them (both stand on one north-south road, a wall between)."""
-	var middle: Vector2 = (square_portal + field_portal) / 2.0
-	var along: Vector2 = field_portal - square_portal
-	return 1 if (player - middle).dot(along) > 0.0 else 0
-
-
 static func place(from: Vector2, to: Vector2, scale_by: float = 1.0, was_over: bool = false) -> Dictionary:
 	"""Where the » goes on screen and which way it turns: round the character
 	toward the target, or over a target that is near, pointing down at it - and
@@ -156,7 +148,7 @@ static func words_at(at: Dictionary, arrow_size: Vector2, words_size: Vector2) -
 
 func _process(delta: float) -> void:
 	var body: Node2D = get_tree().get_first_node_in_group(&"player") as Node2D
-	if body == null or not wanted(int(body.get("level")), int(body.get("xp"))):
+	if body == null or not ("level" in body and "xp" in body) or not wanted(int(body.get("level")), int(body.get("xp"))):
 		visible = false
 		target = null
 		return
@@ -238,19 +230,7 @@ func _find_target(body: Node2D) -> void:
 	target = null
 	var area: String = AreaRegistry.current_area_id()
 	var scene: Node = get_tree().current_scene
-	if area == "elusion" and scene != null:
-		var square: Node2D = _portal(scene, TownPortalSquare)
-		var field: Node2D = _portal(scene, TownPortalField)
-		if square == null or field == null:
-			return
-		if town_step(body.global_position, square.global_position, field.global_position) == 0:
-			target = square
-			target_words = WORDS_SQUARE
-		else:
-			target = field
-			target_words = WORDS_FIELD
-		return
-	if area == "bigfield" or area == "field":
+	if area == "elusion" or area == "bigfield" or area == "field":
 		var best: Node2D = null
 		var best_d: float = INF
 		var held: Node2D = was
@@ -272,6 +252,10 @@ func _find_target(body: Node2D) -> void:
 			best = held
 		target = best
 		target_words = WORDS_ENEMY
+		# THE TOWN'S FIRST FIGHT: its monster gone for now, the Big Field's.
+		if target == null and area == "elusion" and scene != null:
+			target = _portal(scene, TownPortalField)
+			target_words = WORDS_FIELD
 
 
 static func _portal(scene: Node, portal_name: String) -> Node2D:

@@ -413,12 +413,16 @@ func _test_a_days_minigame_gold_and_a_rollback_held_back() -> void:
 		var scene_text: String = FileAccess.get_file_as_string(str((areas[area_id] as Dictionary).get("scene", "")))
 		if scene_text.contains("res://src/world/teleporter.gd"):
 			with_pads.append(area_id)
-	var all_written: bool = not with_pads.is_empty()
+	# Since 0.185.0 the town has no pad (its portal is the shrine), and none
+	# is left in any area - so the town, which has no waystones either, says
+	# none, and any area that gains a pad must write where it lands.
+	var all_written: bool = true
 	for area_id in with_pads:
 		var arrivals: Array = (areas[area_id] as Dictionary).get("arrivals", [])
 		all_written = all_written and not arrivals.is_empty()
-	check("gamedata.json writes where each area's teleport pads land, for the server's walk check (%s)" % ", ".join(
-		PackedStringArray(with_pads)), all_written and with_pads.has("elusion"), with_pads)
+	var town_says: Array = (areas.get("elusion", {}) as Dictionary).get("arrivals", [null])
+	check("gamedata.json writes where each area's teleport pads land, for the server's walk check (%s); the town, with none, says none" % ", ".join(
+		PackedStringArray(with_pads)), all_written and town_says.is_empty() and not with_pads.has("elusion"), [with_pads, town_says])
 	# THE WAYSTONES ARE PADS TOO (0.161.3): a trip lands in front of a stone,
 	# inside the Big Field too, so each landing is one of its "arrivals".
 	var stone_consts: Dictionary = (load("res://src/world/waystones.gd") as GDScript).get_script_constant_map()

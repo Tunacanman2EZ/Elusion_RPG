@@ -29,6 +29,13 @@ extends Area2D
 # of a fade, if you'd rather keep it simple.
 @export var fade_duration: float = 0.2
 
+# WHAT THIS SIGN SAYS (0.185.0). The owner: "i wanted to add a message
+# players could read on the map". Each copy of the sign has its own words:
+# select it in the scene and type them in the Inspector's Message box (a
+# new line is Enter). Empty, it says what its label says - the town's first
+# sign, the goal.
+@export_multiline var message: String = ""
+
 
 # =============================================================================
 # NODE REFERENCES
@@ -46,6 +53,8 @@ extends Area2D
 # =============================================================================
 
 func _ready() -> void:
+	if message != "":
+		label.text = message
 	# start hidden — sign only reveals its text when the player approaches
 	panel.visible = false
 	panel.modulate.a = 0.0

@@ -16193,6 +16193,47 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The town rebuilt: a first fight on the way in, and signs that say what you type (0.185.0)
+
+The owner rebuilt the town in the editor: the island a character woke on,
+its water and its portal to the square gone; new floor east of the square -
+a corridor, a big room, a path down to a small room. "this is the tutorial
+area killing the first monster players came from the local town shrine",
+"need to remove portal 1", and "i wanted to add a message players could
+read on the map". Set up round what he made:
+- **Players appear in the small room** (`playerspawn` 1691, 800 - it was
+  0, 0, now in the black). Portal 1 (`teleportnextarea`, its collision,
+  landing spot and signals) is gone; the Big Field's (`leavetown`) is the
+  town's only portal.
+- **The first fight**: his earth slime moved from the scene's root into
+  `ysortworld/enemies` (it did not sort with the player), `leash_range`
+  250 as the Big Field's earth slimes, and an `enemyrespawner` (30 s, 6 s
+  jitter) brings it back. **A monster in town is shared** like any other:
+  killed, the next new player waits for it, and the arrow points at the Big
+  Field's portal meanwhile.
+- **The server knows it**: gamedata.json's "elusion" written by hand as the
+  exporter would (no pad, so no arrivals; the slime's spawn; the respawner)
+  and earthslime's `placed_count` 170 -> 171 - the kill ceiling counts every
+  placed one. Copied to the API (server first), whose test_presence.py no
+  longer expects the town's pad. **Re-run the exporter in the editor
+  after placing more monsters in town.**
+- **The floor and water re-chunked** on the file's own bytes (the same as
+  chunkfloor.gd): the same cells, in chunk order.
+- **The guide** (guide.gd): in town it points at the nearest monster ("Your
+  first enemy"), and at the Big Field's portal while none stands; the two
+  halves (`town_step()`) are gone.
+- **His pillars** (scene/crypt/pillar.tscn in `ysortworld/props`) kept as
+  he placed them.
+- **A sign says what you type** (sign.gd `message`, the Inspector's Message
+  box; empty keeps its label's words): copy a sign (Ctrl+D), move it, type.
+  `_test_every_ui_character_is_in_the_font()` checks the words.
+- Tests changed with the town: the guide's (testrunner_8), the map's pins
+  (no "teleport" in town), the pads' arrivals (testrunner_12), a corner of
+  the town's floor (testrunner_13: the top row's first cell - the floor is
+  no rectangle now), and the walk (testrunner_base: the "player" container
+  is a start only where the area has no playerspawn - the town always uses
+  its spawn).
+
 ### Marbled slimes (0.184.0)
 
 The owner, of the colours mock-up (scratchpad mergevid/colors.py, the
