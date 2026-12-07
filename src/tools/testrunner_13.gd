@@ -3510,6 +3510,9 @@ func _test_every_boss_attack() -> void:
 	const Run := preload("res://src/world/endless/endlessrun.gd")
 	var was_god: bool = GameState.god_mode
 	var was_shown: bool = PerfOverlay.is_shown()
+	# The owner's, with Find the limit (testingground.gd EVERYONE'S, ALONE).
+	var was_owner_ba: bool = Api.is_owner
+	Api.is_owner = true
 	GameState.testing_ground = true
 	var run: Node = Run.new()
 	add_child(run)
@@ -3548,6 +3551,7 @@ func _test_every_boss_attack() -> void:
 	standing.queue_free()
 	await get_tree().process_frame
 	GameState.god_mode = was_god
+	Api.is_owner = was_owner_ba
 	PerfOverlay.forget_work()
 	PerfOverlay.set_shown(was_shown)
 	# ---- on the Crowned's own floor -----------------------------------------------------

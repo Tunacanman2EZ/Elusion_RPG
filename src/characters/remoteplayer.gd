@@ -91,6 +91,9 @@ const PET_WALK_SPEED := 8.0
 # The sprites a class scene may carry: the body, and the tank's two auras.
 const BODY := "animatedsprite2d"
 const EFFECTS := ["ring", "firering"]
+# DOWN IN A FORGE PARTY (0.186.0): how see-through - forgerun.gd OUT_ALPHA,
+# the same on their own screen and on everyone else's.
+const DOWN_ALPHA := 0.4
 
 # What the class scenes say about their sprites, read once per class: building
 # a body must not instantiate a whole player scene every time somebody walks in.
@@ -394,6 +397,9 @@ func set_motion(new_anim: String, new_effects: Array, new_pet: String) -> void:
 		anim = new_anim
 		_play_body()
 	effects = new_effects.duplicate()
+	# DOWN IN A FORGE PARTY (0.186.0, Presence.DOWN_EFFECT): see-through,
+	# as their own game draws them (forgerun.gd OUT_ALPHA).
+	modulate.a = DOWN_ALPHA if effects.has(Presence.DOWN_EFFECT) else 1.0
 	for effect in EFFECTS:
 		var sprite: AnimatedSprite2D = get_node_or_null(effect) as AnimatedSprite2D
 		if sprite == null:
@@ -481,8 +487,9 @@ func _fire_due_attacks() -> void:
 	while not _waiting.is_empty() and float(_waiting[0][0]) <= head:
 		var due: Array = _waiting.pop_front()
 		RemoteAttacks.fire(self, due[1])
-		# Their ring brightens as they attack, as their own does.
-		if _aim_ring != null:
+		# Their ring brightens as they attack, as their own does - not for a
+		# dome's heat (0.186.0), a word a few times a second and no attack.
+		if _aim_ring != null and str(due[1][0]) != "heat":
 			_aim_ring.fired()
 
 
@@ -747,10 +754,13 @@ func _build_plate() -> void:
 	_plate.name = "nameplate"
 	_plate.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	# THE NAME IS A BUTTON (0.43.0). The owner: "clicking over a person should
-	# have add friend inv to guild or party and report". A click on it is the
-	# plate's - it never reaches the attack (player.gd takes only clicks no
-	# control took) - and opens the player menu (characterhud.gd).
-	_plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	# have add friend inv to guild or party and report". A RIGHT click on it
+	# is the plate's and opens the player menu (characterhud.gd) - and only a
+	# right click (0.186.0, the owner: "the menu kept popping up when i left
+	# clicked"): a left click is let through to the attack, which hears only
+	# clicks no control took (player.gd _unhandled_input), so fighting beside
+	# a friend never opens it. PASS, not STOP: STOP kept every click.
+	_plate.mouse_filter = Control.MOUSE_FILTER_PASS
 	_plate.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_plate.gui_input.connect(_on_plate_input)
 	_plate.mouse_entered.connect(func() -> void: _plate.modulate = PLATE_HOVER)
@@ -793,11 +803,12 @@ func _on_plate_input(event: InputEvent) -> void:
 	var click := event as InputEventMouseButton
 	if click == null or not click.pressed:
 		return
-	if click.button_index != MOUSE_BUTTON_LEFT and click.button_index != MOUSE_BUTTON_RIGHT:
+	if click.button_index != MOUSE_BUTTON_RIGHT:
 		return
 	_plate.accept_event()
 	if display_name != "" and is_inside_tree():
-		get_tree().call_group(&"player_menu_host", &"open_player_menu", display_name)
+		get_tree().call_group(&"player_menu_host", &"open_player_menu", display_name,
+			{"lvl": level, "cls": class_id})
 
 
 func _paint_plate() -> void:

@@ -1052,14 +1052,15 @@ func _barrier_click(delta: float) -> void:
 	var clicked: bool = down and not _right_was_down
 	_right_was_down = down
 	if barrier_is_up():
-		if is_dying:
+		# DOWN IN A FORGE PARTY (0.186.0): it comes down, as in dying.
+		if is_dying or down_in_run:
 			lower_barrier()
 			return
 		_barrier_resend -= delta
 		if _barrier_resend <= 0.0:
 			_barrier_resend = AxeBarrier.RESEND
 			Presence.tell_attack("ring", global_position, global_position, 0.0, _barrier_flags)
-	if not clicked or is_dying:
+	if not clicked or is_dying or down_in_run:
 		return
 	if barrier_is_up():
 		lower_barrier()

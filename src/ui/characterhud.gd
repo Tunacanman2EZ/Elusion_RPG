@@ -859,6 +859,7 @@ func _wire_nav_buttons() -> void:
 		"partybutton":             "_on_party_pressed",
 		"tradebutton":             "_on_trade_pressed",
 		"mapbutton":               "_on_map_pressed",
+		"townbutton":              "_on_town_pressed",
 		"optionsbutton":           "_on_options_pressed",
 		"chatbutton":              "_on_chat_pressed",
 		"friendsbutton":           "_on_friends_pressed",
@@ -899,6 +900,7 @@ func _wire_nav_buttons() -> void:
 		keys.changed.connect(_paint_nav_key_hints)
 	_paint_group_dots()
 	paint_shop_button()
+	paint_town_button()
 
 
 func _paint_nav_key_hints() -> void:
@@ -957,7 +959,7 @@ func _paint_key_letter(button: Button, letter: String) -> void:
 # Every button the bar owns, on the bar or in a dropdown.
 const NAV_BUTTON_NAMES := [
 	"inventorybutton", "equipmentbutton", "statsbutton", "shopbutton", "mapbutton",
-	"chatbutton", "socialbutton", "minigamesbutton", "menubutton",
+	"townbutton", "chatbutton", "socialbutton", "minigamesbutton", "menubutton",
 	"characterbutton", "killsbutton", "kingdombutton", "highscoresbutton",
 	"friendsbutton", "playersbutton", "guildbutton", "partybutton", "tradebutton",
 	"controlsbutton", "optionsbutton", "switchcharacterbutton", "logoutbutton",
@@ -1016,6 +1018,20 @@ const NAV_LIT_BY := {
 const SHOP_LOOK_SECONDS := 0.2
 const SHOP_HERE_TIP := "Buy and sell at the shop you are standing at"
 const SHOP_AWAY_TIP := "Walk up to a shop's counter to use it"
+
+# BACK TO TOWN (0.186.0). The owner: "i also need a button on screen to return
+# to town for all players because they dont know how to get back". Town on
+# the bar: pressed, the player stands still TOWN_SECONDS - a step past
+# TOWN_SLACK or a hit (health down) calls it off, and so does Town again -
+# while the button counts down, and then goes home as dying does: the town's
+# own spawn (AreaRegistry.go_to(), `town_travel`). Grey in town, and in a run
+# (TOWN_RUNS: each has its own way out, and its room is the party's), and
+# while dying. Not an escape: three seconds of standing still under a hit.
+const TOWN_AREA := "elusion"
+const TOWN_SECONDS := 3.0
+const TOWN_SLACK := 6.0
+const TOWN_RUNS := ["endless", "healerrun", "descent", "forge", "magestand", "cloth"]
+const TOWN_TIP := "Back to town: stand still for 3 seconds"
 
 # Room left between a dropdown and the button it opened from.
 const NAV_MENU_GAP := 6.0
@@ -1209,6 +1225,14 @@ var _lit: Dictionary = {}
 # A dropdown's button -> the names of the buttons inside it, read once.
 var _group_items: Dictionary = {}
 var _shop_look_clock: float = 0.0
+# BACK TO TOWN (0.186.0): seconds left, -1 while not going; where the player
+# stood and its health when it began. Seams for the suite: where you are, and
+# the trip.
+var _town_left: float = -1.0
+var _town_from: Vector2 = Vector2.ZERO
+var _town_hp: int = 0
+var area_now: Callable = func() -> String: return AreaRegistry.current_area_id()
+var town_travel: Callable = Callable(self, "_go_to_town")
 
 
 func window_up(var_name: String) -> bool:
@@ -1294,12 +1318,104 @@ func paint_shop_button() -> void:
 	button.tooltip_text = SHOP_HERE_TIP if here else SHOP_AWAY_TIP
 
 
+func town_refusal() -> String:
+	"""Why Town would not go now, in words for its tooltip - or "" when it would."""
+	var here: String = str(area_now.call())
+	if here == TOWN_AREA:
+		return "You are in town"
+	if TOWN_RUNS.has(here):
+		return "Leave this game by its own way out"
+	var me: Node = _town_player()
+	if me == null or me.get("is_dying") == true:
+		return "Not now"
+	return ""
+
+
+func _town_player() -> Node2D:
+	return get_tree().get_first_node_in_group(&"player") as Node2D if is_inside_tree() else null
+
+
+func paint_town_button() -> void:
+	var button: Button = _nav_button("townbutton")
+	if button == null:
+		return
+	var why: String = town_refusal()
+	button.disabled = why != "" and _town_left < 0.0
+	if _town_left >= 0.0:
+		button.text = "Town %d" % ceili(_town_left)
+		button.tooltip_text = "Going home - stand still, or press again to stay"
+	else:
+		button.text = "Town"
+		button.tooltip_text = TOWN_TIP if why == "" else "%s. %s" % [TOWN_TIP, why]
+
+
+func _on_town_pressed() -> void:
+	"""Town: start for home, or - pressed while counting - stay."""
+	var me: Node2D = _town_player()
+	if _town_left >= 0.0:
+		_stop_town("You stay")
+		return
+	var why: String = town_refusal()
+	if why != "" or me == null:
+		if me != null and me.has_method("show_notice"):
+			me.call("show_notice", why)
+		paint_town_button()
+		return
+	_town_left = TOWN_SECONDS
+	_town_from = me.global_position
+	_town_hp = int(me.get("hp"))
+	if me.has_method("show_notice"):
+		me.call("show_notice", "Going home - stand still")
+	paint_town_button()
+
+
+func _stop_town(said: String) -> void:
+	_town_left = -1.0
+	var me: Node2D = _town_player()
+	if me != null and said != "" and me.has_method("show_notice"):
+		me.call("show_notice", said)
+	paint_town_button()
+
+
+func tick_town(delta: float) -> void:
+	"""BACK TO TOWN, each frame while it counts: called off by a step or a hit,
+	home at the end."""
+	if _town_left < 0.0:
+		return
+	var me: Node2D = _town_player()
+	if me == null or me.get("is_dying") == true:
+		_stop_town("")
+		return
+	if me.global_position.distance_to(_town_from) > TOWN_SLACK:
+		_stop_town("You moved - staying")
+		return
+	if int(me.get("hp")) < _town_hp:
+		_stop_town("Hit - staying")
+		return
+	var shown: int = ceili(_town_left)
+	_town_left -= delta
+	if _town_left <= 0.0:
+		_town_left = -1.0
+		paint_town_button()
+		town_travel.call()
+		return
+	if ceili(_town_left) != shown:
+		paint_town_button()
+
+
+func _go_to_town() -> void:
+	GameState.next_spawn_id = ""
+	AreaRegistry.go_to(TOWN_AREA)
+
+
 func _paint_the_bar(delta: float) -> void:
 	paint_lit_buttons()
+	tick_town(delta)
 	_shop_look_clock -= delta
 	if _shop_look_clock <= 0.0:
 		_shop_look_clock = SHOP_LOOK_SECONDS
 		paint_shop_button()
+		paint_town_button()
 
 
 # =============================================================================
@@ -2200,6 +2316,16 @@ func _on_broadcast_poll_timeout() -> void:
 	_apply_broadcast(data)
 
 
+func _read_signs(raw: Variant) -> void:
+	"""THE WORLD'S SIGNS (0.186.0): the poll's "signs" is the signs' version on
+	the server - one more with every change - and the area's sign board asks
+	for its signs again only when it moved (signboard.gd heard_version())."""
+	if raw == null:
+		return
+	for board in get_tree().get_nodes_in_group(&"signboard"):
+		board.call(&"heard_version", int(raw))
+
+
 func _apply_broadcast(data: Dictionary) -> void:
 	"""One answer from the broadcast poll, onto the HUD.
 
@@ -2252,6 +2378,8 @@ func _apply_broadcast(data: Dictionary) -> void:
 		_read_chat_news(data.get("chat_news"))
 	if not missing.has("asks"):
 		_read_asks(data.get("asks"))
+	if not missing.has("signs"):
+		_read_signs(data.get("signs"))
 	if missing.has("open_reports"):
 		pass
 	elif data.has("open_report_players"):
@@ -4236,8 +4364,9 @@ func _build_players_panel() -> Control:
 # "player_menu_host"); chat calls player_action() for its own menu's items.
 # Every item goes where it already went - PlayerMenu says which there are.
 
-func open_player_menu(who: String) -> void:
-	"""The menu for `who`, at the mouse - from the name over their head."""
+func open_player_menu(who: String, about: Dictionary = {}) -> void:
+	"""The menu for `who`, at the mouse - from the name over their head, with
+	what they are ({"lvl", "cls"}) when the name knows it."""
 	if who == "" or (Api.username != "" and who.to_lower() == Api.username.to_lower()):
 		return
 	if player_menu == null:
@@ -4249,7 +4378,7 @@ func open_player_menu(who: String) -> void:
 			player_action(str(chosen[0]), _player_menu_who, str(chosen[1])))
 	player_menu.clear()
 	_player_menu_who = who
-	player_menu.add_separator(who)
+	PlayerMenu.head(player_menu, who, about)
 	PlayerMenu.fill(player_menu, who)
 	player_menu.reset_size()
 	if is_inside_tree():

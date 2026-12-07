@@ -2415,11 +2415,23 @@ func is_afk() -> bool:
 	return seconds_since_input() >= AFK_XP_CUTOFF_SECONDS
 
 
+var _testing_notified: bool = false
+
+
 func _xp_is_earned() -> bool:
 	# Called by all three gain_*_xp() functions. Says so once and then stays
 	# quiet: a notice every time an enemy hit an absent player would be its own
 	# kind of spam, and the one line is for the person who comes back and
 	# wonders why nothing moved.
+	# THE TESTING GROUND TRAINS NOTHING (0.186.0, testingground.gd EVERYONE'S,
+	# ALONE): open to everybody now, and a horde to stand in is no place to
+	# farm Defence.
+	if GameState.testing_ground:
+		if not _testing_notified:
+			_testing_notified = true
+			show_notice("Testing Ground - no skill XP")
+		return false
+	_testing_notified = false
 	if not is_afk():
 		_afk_notified = false
 		return true

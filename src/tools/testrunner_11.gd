@@ -3420,6 +3420,10 @@ func _test_who_spent_it() -> void:
 
 func _test_the_testing_ground() -> void:
 	section("THE TESTING GROUND (0.151.1): the Endless's map with no run, the horde on a button, everything counted, the work against the budget")
+	# The owner's, with his measuring tools (testingground.gd EVERYONE'S,
+	# ALONE, 0.186.0: a player's has neither).
+	var was_owner_tg: bool = Api.is_owner
+	Api.is_owner = true
 	const Run := preload("res://src/world/endless/endlessrun.gd")
 	const Ground := preload("res://src/world/endless/testingground.gd")
 	const Spawner := preload("res://src/world/gmspawner.gd")
@@ -3509,12 +3513,13 @@ func _test_the_testing_ground() -> void:
 	var party_off: bool = (card.get("testing_go") as Button).disabled
 	card.set("shows_testing", func() -> bool: return false)
 	card.call("paint")
-	check("Minigames: the owner's Testing Ground tile - Go sets the Testing Ground and goes to the Endless's corridor, no server asked; refused in a party; nobody else sees it",
+	check("Minigames: the Testing Ground tile - Go sets the Testing Ground and goes to the Endless's corridor, no server asked; refused in a party; the seam still hides it",
 		tile_shown and go_on and flagged and went == [["endless", "endless_entrance"]]
 		and party_off and party_said.begins_with("Leave your party") and not (card.get("testing_box") as Control).visible,
 		[went, party_said])
 	card.queue_free()
 	await get_tree().process_frame
+	Api.is_owner = was_owner_tg
 	print("  (the Testing Ground: done)")
 
 
@@ -3526,6 +3531,9 @@ func _feed_work(frames: int, ms: float) -> void:
 
 func _test_find_the_limit() -> void:
 	section("FIND THE LIMIT (0.152.0): the Testing Ground's sweep - more and more of one monster until the work reaches 80% of the budget; what one costs and how many fit, copied for a spreadsheet")
+	# The owner's tool (testingground.gd EVERYONE'S, ALONE, 0.186.0).
+	var was_owner_fl: bool = Api.is_owner
+	Api.is_owner = true
 	const Run := preload("res://src/world/endless/endlessrun.gd")
 	const Sweep := preload("res://src/world/endless/limitsweep.gd")
 	const Spawner := preload("res://src/world/gmspawner.gd")
@@ -3683,6 +3691,7 @@ func _test_find_the_limit() -> void:
 	GameState.god_mode = was_god
 	PerfOverlay.forget_work()
 	PerfOverlay.set_shown(was_shown)
+	Api.is_owner = was_owner_fl
 	print("  (find the limit: done)")
 
 
@@ -4298,6 +4307,7 @@ func _test_less_in_the_way() -> void:
 		and not Panel.small and clear_of_title, [short, tall, clear_of_title])
 	panel.free()
 	var ground: Node = Ground.new()
+	ground.set("owner_tools", true)
 	add_child(ground)
 	var shown_rows: Callable = func() -> int:
 		var top: Node = ground.get("_top")
@@ -4317,6 +4327,7 @@ func _test_less_in_the_way() -> void:
 	var word: String = str((ground.get("_fold_button") as Button).text)
 	ground.queue_free()
 	var again: Node = Ground.new()
+	again.set("owner_tools", true)
 	add_child(again)
 	var stays: bool = int((again.get("_top") as Node).get_parent().get_children().filter(
 		func(row: Node) -> bool: return (row as CanvasItem).visible).size()) == 1
@@ -4378,6 +4389,7 @@ func _test_what_a_sweep_leaves() -> void:
 	var mine := Node2D.new()
 	shots.add_child(mine)
 	var ground: Node = Ground.new()
+	ground.set("owner_tools", true)
 	add_child(ground)
 	ground.call("clear_all")
 	check("  the Testing Ground's Clear all takes the monsters' shots and pools too, and leaves a player's",
@@ -4535,6 +4547,7 @@ func _test_every_shot_and_effect() -> void:
 	# then, and a screen with it up never rests (both failed later on).
 	var readout_was: bool = PerfOverlay.is_shown()
 	var ground: Node = Ground.new()
+	ground.set("owner_tools", true)
 	add_child(ground)
 	ground.call("clear_all")
 	var all_gone: bool = stray.is_queued_for_deletion()

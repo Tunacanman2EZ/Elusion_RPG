@@ -2831,9 +2831,24 @@ func _test_names_open_the_player_menu() -> void:
 			separators.append(menu.get_item_text(i))
 		else:
 			items.append(menu.get_item_text(i))
-	check("every name offers Whisper, Add friend, Trade, Invite to party, Invite to guild, and a report for each reason",
-		items == ["Whisper", "Add friend", "Trade", "Invite to party", "Invite to guild", "Spam", "Harassment",
-		"Hate speech", "Cheating or scams", "Something else"] and separators == ["Report gary"], [items, separators])
+	var reasons_menu: PopupMenu = PlayerMenu.reasons_of(menu)
+	var reasons: Array = []
+	if reasons_menu != null:
+		for i in reasons_menu.item_count:
+			reasons.append(reasons_menu.get_item_text(i))
+	check("every name offers Whisper, Add friend, Trade, Invite to party, Invite to guild, then one Report that opens its reasons (0.186.0)",
+		items == ["Whisper", "Add friend", "Trade", "Invite to party", "Invite to guild", "Report gary"]
+		and separators == [""] and reasons == ["Spam", "Harassment", "Hate speech", "Cheating or scams", "Something else"]
+		and menu.get_item_submenu_node(menu.item_count - 1) == reasons_menu, [items, separators, reasons])
+	var heard_ids: Array = []
+	menu.id_pressed.connect(func(id: int) -> void: heard_ids.append(id))
+	if reasons_menu != null:
+		reasons_menu.id_pressed.emit(PlayerMenu.REPORT + 1)
+	check("  a reason picked there is heard as the menu's own pick, so every menu works as before",
+		heard_ids == [PlayerMenu.REPORT + 1], heard_ids)
+	check("  and the menu wears the game's look - the frame, not Godot's grey box - over nothing",
+		menu.theme != null and menu.theme.resource_path == PlayerMenu.THEME_PATH and menu.transparent_bg
+		and reasons_menu != null and reasons_menu.transparent_bg)
 	var actions: Array = []
 	for id in [PlayerMenu.WHISPER, PlayerMenu.FRIEND, PlayerMenu.TRADE, PlayerMenu.PARTY, PlayerMenu.GUILD,
 			PlayerMenu.REPORT, PlayerMenu.REPORT + 4]:
@@ -2862,8 +2877,8 @@ func _test_names_open_the_player_menu() -> void:
 	them.set_identity({"id": 652, "name": "Gary", "cls": "mage", "lvl": 4, "v": 2})
 	them.set_process(false)
 	var plate: Label = them.plate()
-	check("the name over another player is a button: it takes the click, under a pointing hand",
-		plate != null and plate.mouse_filter == Control.MOUSE_FILTER_STOP
+	check("the name over another player is a button, under a pointing hand - one that lets clicks it does not want through (PASS)",
+		plate != null and plate.mouse_filter == Control.MOUSE_FILTER_PASS
 		and plate.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND)
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
@@ -2877,11 +2892,14 @@ func _test_names_open_the_player_menu() -> void:
 	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
 	wheel.pressed = true
 	plate.gui_input.emit(wheel)
-	check("  a left or right click on it opens their menu (the wheel does not)", host.opened == ["Gary", "Gary"], host.opened)
+	check("  the owner: \"the menu kept popping up when i left clicked\" - only a right click opens it, with their level and class (0.186.0)",
+		host.opened == ["Gary"] and host.about == [{"lvl": 4, "cls": "mage"}], [host.opened, host.about])
 	var player_src: String = _func_body(FileAccess.get_file_as_string("res://src/characters/player.gd"), "func _unhandled_input(")
-	check("  and never swings: attacks hear only clicks no control took (player.gd _unhandled_input)",
+	check("  a left click on it is let through to the attack (player.gd _unhandled_input hears clicks no control took); the right one is taken, so it never fires the skill",
 		player_src.contains("_left_click_down = true") and not FileAccess.get_file_as_string(
-		"res://src/characters/player.gd").contains("func _input(event"))
+		"res://src/characters/player.gd").contains("func _input(event")
+		and _func_body(_code_src("res://src/characters/remoteplayer.gd"), "func _on_plate_input(").contains(
+			"if click.button_index != MOUSE_BUTTON_RIGHT:\n\t\treturn\n\t_plate.accept_event()"))
 	plate.mouse_entered.emit()
 	var lit: bool = plate.modulate != Color.WHITE
 	plate.mouse_exited.emit()
@@ -2904,8 +2922,14 @@ func _test_names_open_the_player_menu() -> void:
 					hud_title = hud_menu.get_item_text(i)
 			else:
 				hud_items.append(hud_menu.get_item_text(i))
-	check("  their menu, with their name on top", hud_menu != null and hud_title == "Gary" and hud_items.size() == 10
-		and hud_items[3] == "Invite to party" and hud_items[4] == "Invite to guild", [hud_title, hud_items])
+	check("  their menu, with their name on top", hud_menu != null and hud_title == "Gary" and hud_items.size() == 6
+		and hud_items[3] == "Invite to party" and hud_items[4] == "Invite to guild" and hud_items[5] == "Report Gary",
+		[hud_title, hud_items])
+	hud.player_menu.clear()
+	hud.open_player_menu("Gary", {"lvl": 12, "cls": "tank"})
+	check("  and what they are under it when the name knows - not a pick",
+		hud.player_menu.get_item_text(1) == "Level 12 Tank" and hud.player_menu.is_item_disabled(1)
+		and hud.player_menu.theme != null and hud.player_menu.transparent_bg, hud.player_menu.get_item_text(1))
 	hud.player_menu.clear()
 	hud.open_player_menu("NME")
 	check("  none for yourself", hud.player_menu.item_count == 0)

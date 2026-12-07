@@ -998,6 +998,14 @@ y_sort_enabled = true
 position = Vector2(2271, 81)
 leash_range = 250.0
 
+[node name="earthslime2" parent="ysortworld/enemies" unique_id=1313404922 instance=ExtResource("34_xyqp5")]
+position = Vector2(2205, 125)
+leash_range = 250.0
+
+[node name="earthslime3" parent="ysortworld/enemies" unique_id=1317381777 instance=ExtResource("34_xyqp5")]
+position = Vector2(2335, 125)
+leash_range = 250.0
+
 [node name="player" type="Node2D" parent="ysortworld" unique_id=1354334551]
 y_sort_enabled = true
 
@@ -1015,6 +1023,7 @@ position = Vector2(1691, 800)
 [node name="hudcontrol" parent="." unique_id=1051031709 instance=ExtResource("29_dhdyt")]
 
 [node name="enemyrespawner" parent="." unique_id=1806330418 instance=ExtResource("36_respawner")]
+respawn_seconds = 15.0
 
 [connection signal="body_entered" from="ysortworld/interactables/leavetown" to="ysortworld/interactables/leavetown" method="_on_body_entered"]
 [connection signal="body_exited" from="ysortworld/interactables/leavetown" to="ysortworld/interactables/leavetown" method="_on_body_exited"]

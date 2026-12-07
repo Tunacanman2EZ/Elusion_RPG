@@ -376,6 +376,12 @@ func _tick_aura(delta: float) -> void:
 	# and damage ticks, plus the auto-deactivate when mana hits 0.
 	if not aura_active:
 		return
+	# DOWN IN A FORGE PARTY (0.186.0): the ring goes out. Lit when he fell,
+	# it burnt on - and the attack key that puts it out is the one a fall
+	# takes away (effects_let_attack()).
+	if down_in_run:
+		_deactivate_aura()
+		return
 
 	# active aura counts as "doing something" — reset idle timer so regen
 	# doesn't kick in while the tank is actively damaging enemies

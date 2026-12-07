@@ -66,6 +66,9 @@ const ROW_HINT := "Right-click to whisper, add as a friend, trade or invite to y
 
 var row_menu: PopupMenu = null
 var _menu_who: String = ""
+# (0.186.0) Each row's entry by account, lower-cased: the level for the menu's
+# "Level 4" under the name (PlayerMenu.head()).
+var _entries: Dictionary = {}
 
 
 # Drag by the header, resize from any edge, and come back where it was left.
@@ -240,6 +243,7 @@ func _row(entry: Dictionary) -> Control:
 
 	var who: String = str(entry.get("username", "?"))
 	var character: String = str(entry.get("name", ""))
+	_entries[who.to_lower()] = entry
 	# THE SAME NAME THE WORLD DRAWS: their own colour, and the crown or MOD /
 	# DEV in front. nametag.gd is shared by chat, friends and the guild roster,
 	# because a fourth opinion about what staff look like is how they stop
@@ -324,13 +328,19 @@ func open_row_menu(who: String) -> void:
 	var menu: PopupMenu = _ensure_row_menu()
 	menu.clear()
 	_menu_who = who
-	menu.add_separator(who)
+	PlayerMenu.head(menu, who, _about(who))
 	# THE SAME ITEMS AS EVERY OTHER NAME (playermenu.gd, 0.43.0).
 	PlayerMenu.fill(menu, who)
 	menu.reset_size()
 	if is_inside_tree():
 		menu.position = Vector2i(get_viewport().get_mouse_position())
 		menu.popup()
+
+
+func _about(who: String) -> Dictionary:
+	"""What the list says of `who` for the menu's second line."""
+	var entry: Dictionary = _entries.get(who.to_lower(), {})
+	return {"lvl": int(entry.get("level", 0)), "cls": str(entry.get("class", ""))}
 
 
 func _on_row_menu_id(id: int) -> void:

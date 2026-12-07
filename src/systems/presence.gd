@@ -145,6 +145,11 @@ const CONNECT_SECONDS := 10.0
 const ANIM_PATTERN := "^(idle|walk|attack|death|hitflash)(up|down|left|right)$"
 # The tank's auras, drawn on the body.
 const EFFECTS: Array = ["ring", "firering"]
+# DOWN IN A FORGE PARTY (0.186.0, Player.down_in_run): sent with the auras,
+# so every screen draws a fallen player see-through (remoteplayer.gd). The
+# server must know it first (presence.py EFFECTS): an effect it does not know
+# has the whole state refused.
+const DOWN_EFFECT := "down"
 # How long a "go to them" (meet()) waits for them to be drawn before giving up.
 const MEET_SECONDS := 10.0
 # The server's MAX_ATTACKS_PER_MESSAGE: attack pictures sent with one state.
@@ -687,6 +692,8 @@ func state_for(player: Node) -> Dictionary:
 			# the town player's aim ring is no picture of her meteors).
 			aim = int(over.get("aim", aim))
 			health = int(over.get("hp", health))
+	if not over_screen and player.get("down_in_run") == true:
+		fx.append(DOWN_EFFECT)
 	return {
 		"t": "s",
 		"a": area,

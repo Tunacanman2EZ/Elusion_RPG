@@ -1652,9 +1652,11 @@ func _test_players_right_click_menu() -> void:
 					title = menu.get_item_text(i)
 			else:
 				items.append(menu.get_item_text(i))
-	check("a right click opens their menu - what every name offers (playermenu.gd, 0.43.0)",
+	if not items.is_empty() and str(items[0]).begins_with("Level"):
+		items.pop_front()
+	check("a right click opens their menu - what every name offers (playermenu.gd, 0.43.0; one Report since 0.186.0)",
 		menu != null and title == "rowdy" and items == ["Whisper", "Add friend", "Trade", "Invite to party",
-		"Invite to guild", "Spam", "Harassment", "Hate speech", "Cheating or scams", "Something else"], [title, items])
+		"Invite to guild", "Report rowdy"], [title, items])
 	if menu != null:
 		for id in [panel.MENU_WHISPER, panel.MENU_FRIEND, panel.MENU_TRADE, panel.MENU_PARTY, panel.MENU_GUILD,
 				PlayerMenu.REPORT + 3]:
@@ -1997,8 +1999,8 @@ func _test_the_first_five_minutes() -> void:
 	for child in hud.get_node("%navbuttons").get_children():
 		if child is Button:
 			row.append(str(child.name))
-	check("the bar is nine buttons, the everyday windows first (Minigames since 0.93.3)",
-		row == ["inventorybutton", "equipmentbutton", "statsbutton", "shopbutton", "mapbutton",
+	check("the bar is ten buttons, the everyday windows first (Minigames since 0.93.3, Town since 0.186.0)",
+		row == ["inventorybutton", "equipmentbutton", "statsbutton", "shopbutton", "mapbutton", "townbutton",
 			"chatbutton", "socialbutton", "minigamesbutton", "menubutton"], row)
 	var held := func(menu_name: String) -> Array[String]:
 		var out: Array[String] = []

@@ -68,15 +68,24 @@
 # Run's has been since 0.99.0 (the seams stay, for the suite), and no tile
 # carries TESTING. TAG_TESTING is kept for the next game built.
 #
+# CROWNFALL AND THE TABLE OPEN, AND THE TESTING GROUND (0.186.0). The owner:
+# "i need to release the beholders table and i need to release crownfall",
+# and "it would be cool if testing ground was a public solo player area".
+# `_shows_crownfall()`, `shows_pinball` and `shows_testing` answer true; no
+# tile wears TESTING (both are 3 A DAY), and the Testing Ground wears SOLO -
+# never in a party, nothing there pays or trains (testingground.gd
+# EVERYONE'S, ALONE). Nothing on the server changed: the minigames routes
+# never asked for the owner.
+#
 # CROWNFALL (0.162.0, crownfall/) is the seventh, the owner's alone while it
-# is built (`shows_crownfall`, TESTING): a brick breaker through seven monster
+# was built (`shows_crownfall`, TESTING): a brick breaker through seven monster
 # kingdoms, played over the screen from town like the Cloth. Three runs a
 # day: Go asks the server (game "crownfall") and opens the run with its id,
 # what each map pays and how far the account has got (`progress`); the
 # listing says the runs left and how many maps are cleared. Any class.
 #
 # THE BEHOLDER'S TABLE (0.167.0, pinball/) is the eighth, the owner's alone
-# while it is built (`shows_pinball`, TESTING): a pinball table in three
+# while it was built (`shows_pinball`, TESTING): a pinball table in three
 # floors, played over the screen from town like Crownfall. Since 0.168.0 Go
 # asks the server for one of the day's three paid games (game "pinball") and
 # opens on it with its gold's table and the account's best; with none left
@@ -178,8 +187,9 @@ const TAG_THREE := ["3 A DAY", Color(0.35, 0.3, 0.6), "Three runs a day"]
 const TAG_TESTING := ["TESTING", Color(0.55, 0.35, 0.1), "Yours only while it is built"]
 # THE TESTING GROUND (0.151.1, testingground.gd): the owner's alone.
 const TAG_OWNER := ["OWNER", Color(0.5, 0.15, 0.15), "Yours only - for measuring"]
+const TAG_SOLO := ["SOLO", Color(0.2, 0.32, 0.45), "Just you - leave your party first"]
 const PINBALL_BLURB := "The Beholder's Table: pinball in three floors - the town, the field, his lair."
-const TESTING_BLURB := "The Endless's arena with nothing in it - measure what each monster costs."
+const TESTING_BLURB := "The Endless's arena, empty - bring a slime horde and try your build. Nothing there pays."
 const TAG_TEXT := Color(1.0, 0.95, 0.85)
 const TILE_BG := Color(0.09, 0.07, 0.05, 0.92)
 const PORTRAIT_SIZE := 48.0
@@ -243,14 +253,15 @@ var crown_go: Button = null
 var pinball_box: PanelContainer = null
 var pinball_status: Label = null
 var pinball_go: Button = null
-# The table's: who sees it (the owner, while it is built) and Go.
-var shows_pinball: Callable = func() -> bool: return bool(Api.is_owner)
+# The table's: who sees it (everyone since 0.186.0) and Go.
+var shows_pinball: Callable = func() -> bool: return true
 var open_pinball: Callable = Callable(self, "_open_pinball")
 var testing_box: PanelContainer = null
 var testing_status: Label = null
 var testing_go: Button = null
-# Seams for the suite: the owner, and whether in a party.
-var shows_testing: Callable = func() -> bool: return bool(Api.is_owner)
+# Seams for the suite: who sees the Testing Ground (everyone since 0.186.0),
+# and whether in a party.
+var shows_testing: Callable = func() -> bool: return true
 var in_party: Callable = func() -> bool: return Party.in_one()
 # Cut the Cloth's runs left today and the wait when none are, as the server
 # said and when.
@@ -424,18 +435,18 @@ func _build_tiles() -> void:
 	cloth_go = _go_button("clothgo", _on_cloth_go)
 	(cloth[4] as HBoxContainer).add_child(cloth_go)
 	var crown: Array = _tile(grid, "crownfall", "Crownfall", CROWN_BLURB,
-		[TAG_THREE, TAG_TESTING, ["ANY CLASS", Color(0.3, 0.3, 0.32), "Every class may go"]])
+		[TAG_THREE, ["ANY CLASS", Color(0.3, 0.3, 0.32), "Every class may go"]])
 	crown_box = crown[0]
 	crown_status = crown[3]
 	crown_go = _go_button("crowngo", _on_crown_go)
 	(crown[4] as HBoxContainer).add_child(crown_go)
 	var table: Array = _tile(grid, "pinball", "The Beholder's Table", PINBALL_BLURB,
-		[TAG_TESTING, ["ANY CLASS", Color(0.3, 0.3, 0.32), "Every class may go"]])
+		[TAG_THREE, ["ANY CLASS", Color(0.3, 0.3, 0.32), "Every class may go"]])
 	pinball_box = table[0]
 	pinball_status = table[3]
 	pinball_go = _go_button("pinballgo", _on_pinball_go)
 	(table[4] as HBoxContainer).add_child(pinball_go)
-	var testing: Array = _tile(grid, "testingground", "Testing Ground", TESTING_BLURB, [TAG_OWNER])
+	var testing: Array = _tile(grid, "testingground", "Testing Ground", TESTING_BLURB, [TAG_SOLO])
 	testing_box = testing[0]
 	testing_status = testing[3]
 	testing_go = _go_button("testinggo", _on_testing_go)
@@ -1335,7 +1346,7 @@ func _paint_testing() -> void:
 		can_go = true
 	testing_status.add_theme_color_override("font_color", COLOUR_READY if can_go else COLOUR_HINT)
 	testing_go.disabled = not can_go
-	testing_go.tooltip_text = "Down to the Endless's arena, empty - the GM panel's Spawn and the horde buttons fill it"
+	testing_go.tooltip_text = "Down to the Endless's arena, empty - the horde buttons fill it. Nothing there pays or trains."
 
 
 func _on_testing_go() -> void:
@@ -1445,7 +1456,7 @@ func _shows_cloth() -> bool:
 
 
 func _shows_crownfall() -> bool:
-	return bool(Api.is_owner)
+	return true
 
 
 func _open_crownfall(run_id: int = 0, what_it_pays: Dictionary = {}, how_far: int = 0) -> void:

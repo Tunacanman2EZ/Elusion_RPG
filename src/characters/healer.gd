@@ -335,7 +335,8 @@ func _aura_click(delta: float, down: bool, cursor: Vector2) -> HealAura:
 	aura_cooldown_left = maxf(aura_cooldown_left - delta, 0.0)
 	var clicked: bool = down and not _right_was_down
 	_right_was_down = down
-	if not clicked:
+	# DOWN IN A FORGE PARTY (0.186.0): no aura either.
+	if not clicked or down_in_run:
 		return null
 	if aura_ready():
 		return drop_aura(aura_point(cursor))

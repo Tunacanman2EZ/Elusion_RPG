@@ -482,8 +482,8 @@ func _test_every_minigame_is_open() -> void:
 		if (tag as Label).text == "TESTING" and (tag as Label).is_visible_in_tree():
 			marked.append(tag.get_parent().get_parent().get_parent().get_parent().name)
 	check("  and no tile a player sees says TESTING", marked.is_empty(), marked)
-	check("  Crownfall stays the owner's while it is built", not card.crown_box.visible)
-	check("  the Testing Ground stays the owner's", not card.testing_box.visible)
+	check("  and since 0.186.0 Crownfall, the Beholder's Table and the Testing Ground too (the owner: \"i need to release the beholders table and i need to release crownfall\")",
+		card.crown_box.visible and card.pinball_box.visible and card.testing_box.visible)
 	Api.is_owner = was_owner
 	card_hud.queue_free()
 	await get_tree().process_frame
@@ -3765,8 +3765,8 @@ func _test_crownfall() -> void:
 	var said: String = card.crown_status.text
 	var portrait: Array = card.crown_box.find_children("*", "TextureRect", true, false)
 	await card.call("_on_crown_go")
-	check("the owner's Minigames card has Crownfall's tile, marked TESTING, the Slime King its portrait, saying \"%s\"; Go asks the server for a run and opens it with what each map pays and how far you got" % said,
-		card.crown_box.visible and tagged and portrait.size() == 1 and said.contains("2 of 3 runs") and said.contains("3 of %d maps" % Maps.made_count())
+	check("the Minigames card has Crownfall's tile, no longer marked TESTING (0.186.0), the Slime King its portrait, saying \"%s\"; Go asks the server for a run and opens it with what each map pays and how far you got" % said,
+		card.crown_box.visible and not tagged and portrait.size() == 1 and said.contains("2 of 3 runs") and said.contains("3 of %d maps" % Maps.made_count())
 		and asked.size() == 1 and asked[0][1].get("game") == "crownfall" and opened.size() == 1
 		and int(opened[0][0]) == 41 and (opened[0][1] as Dictionary).has("maps") and int(opened[0][2]) == 3,
 		[said, asked, opened])

@@ -3121,7 +3121,7 @@ func _test_the_phone_screen_is_the_games() -> void:
 	var bar_rect: Rect2 = nav.get_global_rect()
 	var on_bar: Array = row.get_children().filter(func(c: Node) -> bool: return (c as Control).visible).map(func(c: Node) -> String: return String(c.name))
 	check("the HUD makes the touch menu, folded off with a mouse: the bar's buttons all there",
-		menu != null and not bool(menu.call("is_folded")) and on_bar.size() == 9 and is_equal_approx(nav.scale.x, 1.0), on_bar)
+		menu != null and not bool(menu.call("is_folded")) and on_bar.size() == 10 and is_equal_approx(nav.scale.x, 1.0), on_bar)
 	MenuScript.pixel_ratio_for_test = 2.0
 	TouchControls.set_active(true)
 	await get_tree().process_frame

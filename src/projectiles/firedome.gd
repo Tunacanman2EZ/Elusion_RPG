@@ -44,7 +44,18 @@ extends Node2D
 #
 # A PICTURE OF SOMEBODY ELSE'S (`cosmetic`, remoteattacks.gd "dome") burns up
 # the bullets this game draws too - their dome keeps whoever stands in it safe
-# on every screen - heats with them, and hurts nothing.
+# on every screen - and hurts nothing.
+#
+# ONE HEAT ON EVERY SCREEN (0.186.0). The owner, in a Forge party: "dome not
+# changing color". A picture heated only by what touched it on this screen,
+# and this screen keeps slimes to touch only round its own player - so a
+# friend's dome across the island stayed orange. Now the tank's game tells
+# its dome's heat ("heat", remoteattacks.gd) every TELL_EVERY while it has
+# risen TELL_STEP, and once more at the burst; a picture takes only that
+# (hear_heat()) and never heats itself.
+#
+# DOWN IN A FORGE PARTY (0.186.0): a dome whose tank has fallen
+# (Player.down_in_run) burns and bursts on, and hurts nothing (_hurts()).
 #
 # FOUND BY THE PHYSICS, NOT BY READING EVERY MONSTER (the owner: "optimize
 # ms"): one shape query an EDGE_EVERY (ChainLightning.monsters_near()); the
@@ -111,6 +122,14 @@ const ABSORB_MOST := 1.0
 const HEAT_PER_BULLET := 0.04
 const HEAT_PER_TOUCH := 0.02
 const INFERNO_SIZE := 2.0
+# ONE HEAT ON EVERY SCREEN (0.186.0): how often the tank's game may tell its
+# dome's heat, and by how much it must have risen; sent as 0 to 255.
+const TELL_EVERY := 0.25
+const TELL_STEP := 8.0 / 255.0
+# The presence server's reach for an attack picture (presence.py
+# ATTACK_REACH, 1000): a tank further from its dome than this tells nothing.
+const TELL_REACH := 990.0
+const GROUP := &"firedomes"
 # How often the monsters' own shots (arrows, fire orbs) are looked for.
 const SHOTS_EVERY := 0.1
 # The fire ring's own orange, red, white, then blue: what the heat is, at 0,
@@ -167,6 +186,9 @@ var inferno: bool = false
 var cosmetic: bool = false
 var caster: Node = null
 var heat: float = 0.0
+# (The tank's own.) The heat last told, and when it may tell again.
+var _told: float = 0.0
+var _tell_left: float = 0.0
 var radius: float = RADIUS
 var lasts: float = SECONDS
 var bullets_burnt: int = 0
@@ -217,7 +239,9 @@ func _ready() -> void:
 		radius = RADIUS * INFERNO_SIZE
 		lasts = SECONDS * INFERNO_SIZE
 		heat = 1.0
+	_told = heat
 	add_to_group(&"swarm_focus")
+	add_to_group(GROUP)
 	_build()
 	_show(0.0)
 
@@ -277,6 +301,9 @@ func advance(delta: float, pool: Variant = null) -> void:
 		return
 	_age += delta
 	_take_burnt()
+	_tell_left -= delta
+	if _tell_left <= 0.0 and heat - _told >= TELL_STEP:
+		_tell_heat()
 	_shots_left -= delta
 	if _shots_left <= 0.0:
 		_shots_left = SHOTS_EVERY
@@ -300,7 +327,8 @@ func _take_burnt() -> void:
 
 func _burnt_one(at: Vector2) -> void:
 	bullets_burnt += 1
-	heat = minf(1.0, heat + HEAT_PER_BULLET)
+	if not cosmetic:
+		heat = minf(1.0, heat + HEAT_PER_BULLET)
 	if _sparks.size() >= SPARKS_MOST:
 		_sparks.pop_front()
 	_sparks.append([at - global_position, 0.0])
@@ -340,8 +368,10 @@ func _edge(pool: Array) -> void:
 		if not holds(Targets.body_point(m), EDGE_BAND):
 			continue
 		touches += 1
+		if cosmetic:
+			continue
 		heat = minf(1.0, heat + HEAT_PER_TOUCH)
-		if cosmetic or not m.has_method("take_damage") or not Targets.can_reach(self, global_position, m):
+		if not _hurts() or not m.has_method("take_damage") or not Targets.can_reach(self, global_position, m):
 			continue
 		m.call("take_damage", hit, Element.Type.FIRE)
 
@@ -364,6 +394,8 @@ func burst(pool: Array) -> int:
 	_let_go_of_the_bullets()
 	_burst_age = 0.0
 	burst_hit = burst_damage()
+	if heat > _told:
+		_tell_heat()
 	var parent: Node = get_parent()
 	if parent != null and is_inside_tree():
 		Blast.spawn_grown(parent, global_position, &"dynamite", BLAST_RADIUS, not cosmetic,
@@ -371,6 +403,8 @@ func burst(pool: Array) -> int:
 	if cosmetic:
 		return 0
 	Audio.play("explosion")
+	if not _hurts():
+		return 0
 	for m in pool:
 		if not is_instance_valid(m) or not (m as Node).is_inside_tree() or not m.has_method("take_damage"):
 			continue
@@ -381,6 +415,29 @@ func burst(pool: Array) -> int:
 		m.call("take_damage", burst_hit, Element.Type.FIRE)
 		burst_hits += 1
 	return burst_hits
+
+
+func _hurts() -> bool:
+	"""Ours, and our tank still standing (not down in a Forge party)."""
+	return not cosmetic and not (is_instance_valid(caster) and caster.get("down_in_run") == true)
+
+
+func _tell_heat() -> void:
+	"""ONE HEAT ON EVERY SCREEN: the tank's own dome tells how hot it is."""
+	_told = heat
+	_tell_left = TELL_EVERY
+	if cosmetic or not is_instance_valid(caster) or not (caster is Node2D) or not is_inside_tree():
+		return
+	var from: Vector2 = (caster as Node2D).global_position
+	if from.distance_to(global_position) > TELL_REACH:
+		return
+	Presence.tell_attack("heat", from, global_position, 0.0, roundi(clampf(heat, 0.0, 1.0) * 255.0))
+
+
+func hear_heat(told: float) -> void:
+	"""(A picture.) The tank's game says how hot its dome is: never cooler
+	than it was, whatever order the words come in."""
+	heat = maxf(heat, clampf(told, 0.0, 1.0))
 
 
 func heat_colour() -> Color:

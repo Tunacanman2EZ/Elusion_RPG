@@ -16193,6 +16193,133 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Signs the owner writes in the game, and a first fight of three (0.186.0)
+
+The owner: "if i could edit the signs freely as gm that would be even cooler
+because then i could copy sign place and edit in game". The town's signs now
+live on the server (the API's `world_signs`; its CLAUDE.md, "Signs the owner
+writes in the game"), and the owner and co-owners change them in the game:
+- **The board** (src/world/signboard.gd): AreaRegistry puts one in every
+  area (`SignBoard.add_to()`, under `ysortworld`, y-sorted). It asks
+  `GET /api/world/signs?area=` once on arrival and draws each sign with
+  sign.tscn, matched by id (meta `sign_id`, name `sign_<id>`): a sign that
+  moved or changed words is the same node, one taken away is freed. The
+  broadcast poll carries a number, part `"signs"`; characterhud.gd
+  `_read_signs()` hands it to `heard_version()`, which asks again only when
+  it moved - so a change reaches everyone in about 10 s.
+- **The pen** (src/ui/owner/signeditor.gd, a CanvasLayer at 60, top right
+  so it never covers the sign's own words above the owner's head): the
+  owner walks to a board's sign and presses E (sign.gd `_process`, only
+  while somebody stands there, not while typing in a box). **Save** (new
+  words), **Move here** (to the owner's feet), **Copy** (a new sign with
+  these words at the owner's feet), **Delete** (asks "Sure?" for 4 s),
+  **Close** / Escape. A new sign: GM panel > World > **New sign**
+  (worldtab.gd, beside Refresh and Lands: a row of its own made the
+  panel too tall), which opens the pen empty with Save and Close only. The
+  pen refuses before sending what the server would (empty, over 200
+  letters, over 5 lines) and letters the font cannot draw; a refusal from
+  the server is shown in its own words. Every change is in the staff log.
+- **The starting signs** are the server's, put in once: the shrine (1590,
+  770), "Something stirs ahead" (2250, 515), the loot bag (2060, 60), the
+  square (470, 880) and the tax board (330, 640) - "By order of the Crown:
+  today's tax is 7%." The tax board is an ordinary sign: change the number
+  with the pen. The scene's own sign (1677, 514, the goal) stays in the
+  scene; it is not the server's, so the pen does not open on it.
+- **A sign's box grows up**: sign.gd sets `grow_vertical` to BEGIN and
+  never calls `reset_size()` (that pins the top and the box grew down over
+  the post). The scene's box is the smallest one.
+- **The first fight is three earth slimes** (`earthslime2` 2205, 125 and
+  `earthslime3` 2335, 125 beside his), back after 15 s, not 30
+  (`enemyrespawner.respawn_seconds`). gamedata.json by hand again (the
+  exporter hangs headless): three spawns, `respawn_seconds` 15.0,
+  earthslime `placed_count` 173; copied to the API.
+- testrunner_14.gd `_test_the_world_signs()`: the board (asked once, drawn
+  by id, the box grows up, the same version asks nothing, a new one
+  matches by id), the pen through its seam (each button's request, each
+  refusal, Delete twice, a server's refusal, Escape), the World tab's
+  button, and the wiring. Sabotaged (the version check, Delete's arming,
+  `reset_size()`) and watched go red.
+
+### A name's menu on a right click, Town on the bar, three games opened (the same 0.186.0)
+
+The owner: "when i click on a friend the menu kept popping up when i left
+clicked lets make right click second that menu looks ai we need to make it
+look more realistic", "i need to release the beholders table and i need to
+release crownfall", "it would be cool if testing ground was a public solo
+player area", and "i also need a button on screen to return to town for all
+players because they dont know how to get back".
+- **The name over a player opens its menu on a RIGHT click only**
+  (remoteplayer.gd `_on_plate_input()`): the plate is MOUSE_FILTER_PASS now,
+  so a left click it does not take reaches the attack (player.gd hears
+  clicks no control took); STOP kept every click. It sends `{"lvl", "cls"}`
+  with the name.
+- **The menu's look** (playermenu.gd): `dress()` puts the game's theme on
+  every menu (the HUD's had none - Godot's grey box) and `transparent_bg`;
+  `head()` the name at NAME_SIZE in gold and "Level 4 Mage" under it (not a
+  pick, ABOUT); `fill()` ends with ONE "Report <name>" opening a submenu of
+  the reasons (REPORT_MENU, `reasons_of()`), whose picks are re-emitted as
+  the menu's own `id_pressed`, so the HUD, the Players window and chat work
+  as before. The Players window passes each row's level (`_about()`).
+- **Crownfall and the Beholder's Table are everyone's** (minigamescard.gd):
+  `_shows_crownfall()` and `shows_pinball` true, both tagged 3 A DAY, no
+  TESTING. The server never asked for the owner. The site's two "In
+  testing" tags are gone and guide.html says so.
+- **The Testing Ground is everyone's, alone**: the tile (SOLO) for all,
+  refused in a party as before (the arena is the party's room on the
+  server). testingground.gd `owner_tools` (Api.is_owner on arrival): a
+  player gets PLAYER_HORDES (Off, 1,000, 3,000) and Clear all; the work
+  readout, its bar, Find the limit and the 5,000/10,000 hordes stay the
+  owner's. **Nothing trains there** (player.gd `_xp_is_earned()`:
+  "Testing Ground - no skill XP", once) - it pays nothing already.
+- **Town on the bar** (characterhud.tscn `townbutton`, after Map; in the
+  phone's menu after Minigames): pressed, the player stands still
+  TOWN_SECONDS (3) while it counts "Town 3, 2, 1", then goes home as a death
+  does (`_go_to_town()`: AreaRegistry.go_to("elusion"), the town's spawn). A
+  step past TOWN_SLACK, a hit (health down), dying or Town again calls it
+  off. Grey in town and in a run (TOWN_RUNS - each has its own way out).
+  Seams: `area_now`, `town_travel`.
+- Tests: `_test_back_to_town_and_the_games_opened()` (testrunner_14), the
+  name menu tests (testrunner_3, _5), the bar (testrunner_5, _8), the
+  Testing Ground's run as the owner (testrunner_11), the card (_12).
+  Broken on purpose - the step, the 3,000, the training, Crownfall, the left
+  click - and watched go red.
+- **Lord**: a co-owner by the server's settings only (ELUSION_CO_OWNERS, a
+  comma list) on the same Co-owners switch as AllMind.
+
+### Down in a Forge party, and the dome's heat on every screen (the same 0.186.0)
+
+The owner, in a public Forge with a friend (a tank): "when player is dead
+his hits still land and on my screen he is not transparent", and before it
+"dome not changing color either".
+- **A fallen player's blows land nowhere** (Player.down_in_run, forgerun.gd
+  `_go_down()`): the tank's ring goes out (tank.gd `_tick_aura()` - lit
+  when he fell it burnt on, and the attack key that puts it out is the one
+  a fall takes away); a dome he planted standing burns and bursts on and
+  hurts nothing (firedome.gd `_hurts()`); a warrior's axe barrier comes down
+  (warrior.gd `_barrier_click()`); a healer drops no aura (`_aura_click()`);
+  a pet follows and picks no target (pet.gd, `_current_target`).
+- **See-through on every screen**: a game down sends `"down"` among its
+  state's effects (Presence.DOWN_EFFECT, `state_for()`), and remoteplayer.gd
+  `set_motion()` draws it at DOWN_ALPHA (0.4, ForgeRun.OUT_ALPHA). The
+  server's EFFECTS takes "down" - it refuses a whole state with an effect it
+  does not know, so **server first**.
+- **One heat on every screen**: a picture of a friend's dome heated only
+  from what touched it on this screen, and this screen keeps slimes to touch
+  only round its own player - so across the island it stayed orange. Now the
+  tank's own dome tells its heat (`_tell_heat()`: a "heat" attack picture
+  from him to it, 0 to 255 in the flags, every TELL_EVERY 0.25 s while it
+  has risen TELL_STEP 8/255, and at the burst; not past TELL_REACH, the
+  server's ATTACK_REACH). remoteattacks.gd `_heat()` finds their picture
+  within HEAT_SLACK of the spot and `hear_heat()` sets it, never cooler. A
+  picture never heats itself now. "heat" is the last of KINDS on both
+  sides; a game without it drops it (remoteplayer.gd keeps only its KINDS),
+  and it is no aim-ring flash.
+- testrunner_14.gd `_test_down_in_the_forge_and_the_domes_heat()`; each fix
+  broken in turn and watched go red. The API: test_presence.py.
+- Not done, his choice: **slimes merging in a party** (the Endless merges
+  alone only, 0.177.0: each game moves its own crowd, so the leader would
+  pick the merges and tell them).
+
 ### The town rebuilt: a first fight on the way in, and signs that say what you type (0.185.0)
 
 The owner rebuilt the town in the editor: the island a character woke on,

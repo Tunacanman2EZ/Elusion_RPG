@@ -235,6 +235,15 @@ focus_mode = 0
 theme_override_font_sizes/font_size = 14
 text = "Map"
 
+[node name="townbutton" type="Button" parent="navframe/navhbox/navbuttons" unique_id=973743568]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Back to town: stand still for 3 seconds"
+focus_mode = 0
+theme_override_font_sizes/font_size = 14
+text = "Town"
+
 [node name="chatbutton" type="Button" parent="navframe/navhbox/navbuttons" unique_id=1288450017]
 unique_name_in_owner = true
 layout_mode = 2

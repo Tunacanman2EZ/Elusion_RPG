@@ -2168,8 +2168,11 @@ func _credit_texts(screen: Node) -> Array:
 class MenuHost extends Node:
 	var opened: Array = []
 
-	func open_player_menu(who: String) -> void:
+	var about: Array = []
+
+	func open_player_menu(who: String, said: Dictionary = {}) -> void:
 		opened.append(who)
+		about.append(said)
 
 
 class FakeVoiceBridge extends RefCounted:

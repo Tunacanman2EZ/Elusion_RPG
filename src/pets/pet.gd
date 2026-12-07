@@ -236,7 +236,9 @@ func _physics_process(delta: float) -> void:
 
 	_update_follow(delta)
 
-	_current_target = _find_nearest_enemy()
+	# ITS OWNER DOWN IN A FORGE PARTY (0.186.0, Player.down_in_run): it
+	# follows and fights nothing - a fallen player's blows land nowhere.
+	_current_target = null if player.get("down_in_run") == true else _find_nearest_enemy()
 
 	# NOT WHILE A SHOT IS STILL ON ITS WAY OUT. _play_attack() force-restarts
 	# the animation from frame 0 every time, so a second attack starting before

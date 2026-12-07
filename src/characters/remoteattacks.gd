@@ -35,7 +35,8 @@ extends RefCounted
 const Targets := preload("res://src/shared/targets.gd")
 
 # The kinds, as presence.py ATTACK_KINDS has them.
-const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain", "dome"]
+const KINDS: Array = ["slash", "axe", "recall", "stalag", "meteor", "dyn", "orb", "heal", "laser", "ring", "chain", "dome",
+	"heat"]
 # What `flags` carries.
 const FLAG_PULL := 1      # a meteor that pulls (meteor.gd, THE PULL)
 const FLAG_WIDE := 2      # a wide axe (spinningaxe.gd, THE ROLL)
@@ -64,6 +65,10 @@ const FLAG_RAIN := 1
 # sticks round its edge (those arrive as "dyn" pictures of their own).
 const FLAG_INFERNO := 1
 const FLAG_STICKS := 2
+# AND HOW HOT IT IS NOW (0.186.0, firedome.gd ONE HEAT ON EVERY SCREEN): a
+# "heat" from the tank (origin) to its dome (target), 0 to 255 in the flags.
+# The picture of theirs within HEAT_SLACK of the target takes it.
+const HEAT_SLACK := 2.0
 const DOME_PATH := "res://src/projectiles/firedome.gd"
 const MAGE_PATH := "res://src/characters/mage.gd"
 const LASERS_PATH := "res://src/projectiles/circlelasers.gd"
@@ -173,6 +178,8 @@ static func fire(body: Node2D, attack: Array) -> Array:
 			made = _chain(body, origin, target, flags)
 		"dome":
 			made = _dome(body, target, flags)
+		"heat":
+			made = _heat(body, target, flags)
 	return [made] if made != null else []
 
 
@@ -334,6 +341,25 @@ static func _dome(body: Node2D, target: Vector2, flags: int) -> Node:
 	well - and hurts nothing."""
 	var Dome: GDScript = load(DOME_PATH) as GDScript
 	return Dome.call("spawn", _parent(body, false), target, 0, flags & FLAG_INFERNO != 0, true, body)
+
+
+static func _heat(body: Node2D, target: Vector2, flags: int) -> Node:
+	"""THE DOME'S HEAT (0.186.0): their picture at `target` as hot as their
+	game says. Returns the dome it reached, for the tests; makes nothing."""
+	var Dome: GDScript = load(DOME_PATH) as GDScript
+	var best: Node2D = null
+	var best_d: float = HEAT_SLACK
+	for dome in body.get_tree().get_nodes_in_group(Dome.get("GROUP")):
+		if not (dome is Node2D) or dome.get("caster") != body or dome.get("cosmetic") != true \
+				or (dome as Node).is_queued_for_deletion():
+			continue
+		var d: float = (dome as Node2D).global_position.distance_to(target)
+		if d <= best_d:
+			best = dome as Node2D
+			best_d = d
+	if best != null:
+		best.call("hear_heat", float(clampi(flags, 0, 255)) / 255.0)
+	return best
 
 
 static func _chain(body: Node2D, origin: Vector2, target: Vector2, flags: int) -> Node:

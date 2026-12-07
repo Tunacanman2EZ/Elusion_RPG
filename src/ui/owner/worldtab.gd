@@ -75,6 +75,8 @@ var send: Callable = Callable(Api, "post")
 # Where results also go: the GM panel's Results box, set by the panel
 # (OwnerPanel._say). Unset, they show on the tab alone.
 var report: Callable = Callable()
+# THE WORLD'S SIGNS (0.186.0): New sign.
+var place_sign_button: Button = null
 # Opens the Lands window, set by the panel (through the HUD); false out of
 # the game.
 var open_lands: Callable = Callable()
@@ -156,7 +158,8 @@ func _build() -> void:
 		effect_amounts[effect[1]] = amount
 
 	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
+	# 6, not 8 (0.186.0): with New sign on it, 8 made the row 371 wide.
+	buttons.add_theme_constant_override("separation", 6)
 	add_child(buttons)
 	save_button = _button("Save settings", "Send every setting above to the server.")
 	save_button.name = "save"
@@ -173,6 +176,17 @@ func _build() -> void:
 	lands_button.name = "lands"
 	lands_button.pressed.connect(_on_lands_pressed)
 	buttons.add_child(lands_button)
+
+	# THE WORLD'S SIGNS (0.186.0): a new one where the owner stands. One
+	# already standing is changed by walking up to it and pressing E. On
+	# the row above, not a row of its own: the World tab is the panel's
+	# tallest, and the panel's height is already all the screen allows -
+	# and "New sign", short, so the row still fits the panel's 370.
+	place_sign_button = _button("New sign",
+		"A new sign where you stand: type its words and Save. To change one, walk up to it and press E.")
+	place_sign_button.name = "placesign"
+	place_sign_button.pressed.connect(place_sign)
+	buttons.add_child(place_sign_button)
 
 	to_events_label = _label(TO_EVENTS, SAY_NOTE, false)
 	to_events_label.name = "toevents"
@@ -193,6 +207,18 @@ func _build() -> void:
 
 func _on_edited() -> void:
 	edited = true
+
+
+func place_sign() -> void:
+	"""The World tab's New sign: the area's sign board opens the sign
+	editor for a new sign where the owner stands (signboard.gd)."""
+	var board: Node = get_tree().get_first_node_in_group(&"signboard")
+	var me: Node2D = get_tree().get_first_node_in_group(&"player") as Node2D
+	if board == null or me == null:
+		_say_here("No sign can stand here - this area has no sign board.", SAY_BAD)
+		return
+	board.call(&"start_new", me.global_position)
+	_say_here("A new sign where you stand: type its words and Save.", SAY_NOTE)
 
 
 func _label(text: String, colour: Color, wraps: bool = true) -> Label:

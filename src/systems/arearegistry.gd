@@ -112,6 +112,7 @@ var _spawn_wait_left: float = 0.0
 const MapBackdrop := preload("res://src/world/mapbackdrop.gd")
 const EnemySleeper := preload("res://src/world/enemysleeper.gd")
 const StressCrowd := preload("res://src/world/stresscrowd.gd")
+const SignBoard := preload("res://src/world/signboard.gd")
 const Swell := preload("res://src/world/swell.gd")
 const MonsterSync := preload("res://src/world/monstersync.gd")
 const PropChunks := preload("res://src/world/propchunks.gd")
@@ -171,6 +172,10 @@ func _on_scene_changed() -> void:
 	# only, while the owner panel's switch says so; see stresscrowd.gd.
 	if scene.get_node_or_null(StressCrowd.NODE_NAME) == null:
 		StressCrowd.add_to(scene)
+	# The world's signs, the server's (0.186.0): the owner places, changes
+	# and takes them away in the game; see signboard.gd.
+	if scene.find_child(SignBoard.NODE_NAME, true, false) == null:
+		SignBoard.add_to(scene)
 	# A stir's swell - real monsters, shared and paid, beside each of the
 	# stirring land's in the Big Field (0.97.1); see swell.gd.
 	if scene.get_node_or_null(Swell.NODE_NAME) == null:

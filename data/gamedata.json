@@ -4416,7 +4416,7 @@
 			"arrivals": [],
 			"levers": {},
 			"respawn_jitter": 6.0,
-			"respawn_seconds": 30.0,
+			"respawn_seconds": 15.0,
 			"scene": "res://scene/elusion.tscn",
 			"spawns": [
 				{
@@ -4426,6 +4426,22 @@
 					"o": "ysortworld/enemies/earthslime",
 					"x": 2271.0,
 					"y": 81.0
+				},
+				{
+					"e": "earthslime",
+					"gated": false,
+					"leash": 250.0,
+					"o": "ysortworld/enemies/earthslime2",
+					"x": 2205.0,
+					"y": 125.0
+				},
+				{
+					"e": "earthslime",
+					"gated": false,
+					"leash": 250.0,
+					"o": "ysortworld/enemies/earthslime3",
+					"x": 2335.0,
+					"y": 125.0
 				}
 			]
 		},
@@ -6047,7 +6063,7 @@
 			"pet_drop_id": "petpoisonslimesmall",
 			"pet_odds": 216,
 			"pet_odds_override": 0,
-			"placed_count": 171,
+			"placed_count": 173,
 			"rare_pet_chance": 0.25,
 			"rare_pet_drop_id": "",
 			"resource": "res://data/enemies/earthslime.tres",

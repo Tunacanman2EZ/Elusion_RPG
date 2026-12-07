@@ -26,7 +26,7 @@ const PadScript := preload("res://src/ui/touchpad.gd")
 # grid already holds Kills and Kingdom - and Highscores (0.169.0).
 const ITEMS := [
 	"inventorybutton", "equipmentbutton", "characterbutton", "shopbutton", "mapbutton", "chatbutton",
-	"minigamesbutton", "friendsbutton", "playersbutton", "partybutton", "guildbutton", "tradebutton", "kingdombutton", "killsbutton",
+	"minigamesbutton", "townbutton", "friendsbutton", "playersbutton", "partybutton", "guildbutton", "tradebutton", "kingdombutton", "killsbutton",
 	"highscoresbutton",
 	"controlsbutton", "optionsbutton", "switchcharacterbutton", "logoutbutton",
 ]

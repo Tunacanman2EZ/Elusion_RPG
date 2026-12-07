@@ -1516,7 +1516,7 @@ func _test_the_axe_barrier() -> void:
 		raise.contains("_axe.recall()") and attack.find("lower_barrier()") >= 0
 		and attack.find("lower_barrier()") < attack.find("throw_axe("))
 	check("  and it goes with the axe taken off, with a death, and tells everyone else up and away",
-		gear.contains("lower_barrier()") and click.contains("if is_dying:\n\t\t\tlower_barrier()")
+		gear.contains("lower_barrier()") and click.contains("if is_dying or down_in_run:\n\t\t\tlower_barrier()")
 		and raise.contains("Presence.tell_attack(\"ring\"") and _func_body(code, "func lower_barrier(").contains("Presence.tell_attack(\"ring\""))
 	print("  the axe barrier: done")
 
@@ -2458,8 +2458,8 @@ func _test_the_tanks_fire_dome() -> void:
 	picture.global_position = at3
 	var pics: Array = RemoteAttacks.fire(picture, ["dome", 0, at3.x, at3.y, at3.x, at3.y, 0, RemoteAttacks.FLAG_INFERNO])
 	var pic: Node2D = pics[0] as Node2D if not pics.is_empty() else null
-	check("another player's dome is \"dome\" (the last kind): drawn where they planted it - the Inferno by its flag - hurting nothing",
-		RemoteAttacks.KINDS[-1] == "dome" and pic != null and bool(pic.get("cosmetic")) and bool(pic.get("inferno"))
+	check("another player's dome is \"dome\": drawn where they planted it - the Inferno by its flag - hurting nothing",
+		RemoteAttacks.KINDS.has("dome") and pic != null and bool(pic.get("cosmetic")) and bool(pic.get("inferno"))
 		and pic.global_position.is_equal_approx(at3) and is_equal_approx(float(pic.get("radius")), FireDome.RADIUS * FireDome.INFERNO_SIZE))
 	if pic != null:
 		pic.set_physics_process(false)
@@ -2808,3 +2808,460 @@ func _drawn_as(swarm: Node2D, x: float) -> Array:
 		if is_equal_approx(buf[k * 16 + 3], x):
 			return [buf[k * 16 + 10], buf[k * 16 + 15]]
 	return []
+
+
+func _test_the_world_signs() -> void:
+	section("THE WORLD'S SIGNS (0.186.0): the server's signs drawn in each area, and the owner's pen - place, change, move, copy, take away")
+	const SignBoardScript := preload("res://src/world/signboard.gd")
+	const SignEditorScript := preload("res://src/ui/owner/signeditor.gd")
+	const WorldTabScript := preload("res://src/ui/owner/worldtab.gd")
+	var was_owner: bool = Api.is_owner
+	var asked: Array = []
+	var answers: Array = []
+	var area := Node2D.new()
+	add_child(area)
+	var board: Node2D = SignBoardScript.new()
+	board.set("area_id", "elusion")
+	answers.append({"ok": true, "status": 200, "data": {"area": "elusion", "v": 4, "signs": [
+		{"id": 1, "x": 100.0, "y": 200.0, "text": "First\nsign\nof\nfour"},
+		{"id": 2, "x": 300.0, "y": 40.0, "text": "Second"}]}})
+	board.set("fetch", _sign_fetch.bind(asked, answers))
+	area.add_child(board)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var drawn: Dictionary = board.get("signs")
+	var first: Node2D = drawn.get(1) as Node2D
+	check("on arrival the board asks for its area's signs", asked == ["/api/world/signs?area=elusion"], asked)
+	check("  and draws each with the sign scene: its spot, its words, its id",
+		drawn.size() == 2 and first != null and first.global_position == Vector2(100, 200)
+		and str(first.get("message")) == "First\nsign\nof\nfour" and (first.get_node("signpanel/label") as Label).text == "First\nsign\nof\nfour"
+		and int(first.get_meta(SignBoardScript.SIGN_META)) == 1 and int(board.get("version")) == 4,
+		[drawn.keys(), first.global_position if first != null else null])
+	await get_tree().process_frame
+	var box_of_four: Control = first.get_node("signpanel") as Control if first != null else null
+	var bare_sign: Node = (load("res://scene/interactables/sign.tscn") as PackedScene).instantiate()
+	var scene_bottom: float = (bare_sign.get_node("signpanel") as Control).offset_bottom
+	bare_sign.free()
+	check("  four lines grow its box UP from where the scene's box ends, so they never cover the post",
+		box_of_four != null and box_of_four.size.y > 40.0
+		and absf(box_of_four.position.y + box_of_four.size.y - scene_bottom) < 1.0,
+		[box_of_four.position, box_of_four.size, scene_bottom] if box_of_four != null else null)
+	board.call("heard_version", 4)
+	await get_tree().process_frame
+	check("the poll's version, unchanged: nothing asked", asked.size() == 1, asked)
+	answers.append({"ok": true, "status": 200, "data": {"area": "elusion", "v": 5, "signs": [
+		{"id": 1, "x": 120.0, "y": 210.0, "text": "New words"},
+		{"id": 3, "x": 5.0, "y": 6.0, "text": "Third"}]}})
+	board.call("heard_version", 5)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	drawn = board.get("signs")
+	check("a new version: asked again, and matched by id - the first moved with new words, the second gone, a third",
+		asked.size() == 2 and drawn.keys() == [1, 3] and drawn.get(1) == first and first.global_position == Vector2(120, 210)
+		and str(first.get("message")) == "New words" and str((drawn.get(3) as Node).get("message")) == "Third",
+		[asked, drawn.keys()])
+	var hud_src: String = _func_body(_code_src("res://src/ui/characterhud.gd"), "func _apply_broadcast(")
+	check("the HUD's poll hands the signs' version to the board, unless the server left it out",
+		hud_src.contains("if not missing.has(\"signs\"):") and hud_src.contains("_read_signs(data.get(\"signs\"))")
+		and _func_body(_code_src("res://src/ui/characterhud.gd"), "func _read_signs(").contains("heard_version"))
+	check("every area gets a board (AreaRegistry)",
+		_func_body(_code_src("res://src/systems/arearegistry.gd"), "func _on_scene_changed(").contains("SignBoard.add_to(scene)"))
+	# ---- the pen ----
+	Api.is_owner = false
+	board.call("edit", first)
+	check("a player at a sign: no pen", board.get("editor") == null)
+	Api.is_owner = true
+	var sent: Array = []
+	var replies: Array = []
+	board.call("edit", first)
+	var pen: Control = board.get("editor") as Control
+	check("the owner at a sign: the pen opens with its words", pen != null and pen.visible
+		and (pen.get("words_box") as TextEdit).text == "New words" and int(pen.get("sign_id")) == 1)
+	pen.set("send", _sign_send.bind(sent, replies))
+	var me := Node2D.new()
+	me.add_to_group(&"player")
+	area.add_child(me)
+	me.global_position = Vector2(321, 654)
+	var box: TextEdit = pen.get("words_box") as TextEdit
+	for refused in [["", "some words"], ["a".repeat(201), "200 letters"], ["1\n2\n3\n4\n5\n6", "5 lines"],
+			["a dot ●", "cannot draw"]]:
+		box.text = refused[0]
+		await pen.call("_save")
+		check("  refused before sending: %s" % refused[1], sent.is_empty()
+			and (pen.get("status_label") as Label).text.contains(refused[1]), (pen.get("status_label") as Label).text)
+	box.text = "  Changed\nwords  "
+	replies.append({"ok": true, "status": 200, "data": {"sign": {"id": 1}, "v": 6}})
+	answers.append({"ok": true, "status": 200, "data": {"v": 6, "signs": []}})
+	await pen.call("_save")
+	check("Save: new words for this sign", sent.size() == 1 and sent[0] == ["PUT", "/api/world/signs/1", {"text": "Changed\nwords"}], sent)
+	await get_tree().process_frame
+	check("  and the board asks for the area's signs again", asked.size() == 3, asked)
+	replies.append({"ok": true, "status": 200, "data": {"v": 7}})
+	await pen.call("_move_here")
+	check("Move here: this sign to where the owner stands", sent.size() == 2
+		and sent[1] == ["PUT", "/api/world/signs/1", {"x": 321.0, "y": 654.0}], sent)
+	replies.append({"ok": true, "status": 200, "data": {"v": 8}})
+	await pen.call("_copy")
+	check("Copy: a new sign with these words where the owner stands", sent.size() == 3
+		and sent[2] == ["POST", "/api/world/signs", {"area": "elusion", "x": 321.0, "y": 654.0, "text": "Changed\nwords"}], sent)
+	await pen.call("_delete")
+	check("Delete asks first: Sure?, and nothing sent", sent.size() == 3
+		and (pen.get("delete_button") as Button).text == "Sure?")
+	replies.append({"ok": false, "status": 404, "data": {"message": "No such sign."}})
+	await pen.call("_delete")
+	check("  the second press takes it away; a refusal is said in the server's words, the pen stays",
+		sent.size() == 4 and sent[3] == ["POST", "/api/world/signs/1/remove", {}]
+		and (pen.get("status_label") as Label).text == "No such sign." and pen.visible, sent)
+	await pen.call("_delete")
+	replies.append({"ok": true, "status": 200, "data": {"removed": 1, "v": 9}})
+	await pen.call("_delete")
+	check("  and once it is taken away the pen shuts", sent.size() == 5 and not pen.visible, sent.size())
+	var esc := InputEventAction.new()
+	esc.action = &"ui_cancel"
+	esc.pressed = true
+	board.call("start_new", Vector2(50, 60))
+	check("a new sign: the pen opens empty, without Move here, Copy or Delete",
+		pen.visible and box.text == "" and not (pen.get("move_button") as Button).visible
+		and not (pen.get("delete_button") as Button).visible)
+	box.text = "Hello"
+	replies.append({"ok": true, "status": 200, "data": {"sign": {"id": 12, "x": 50.0, "y": 60.0, "text": "Hello"}, "v": 10}})
+	await pen.call("_save")
+	check("  Save places it where the owner stood when it opened, and the pen is now that sign's",
+		sent.size() == 6 and sent[5] == ["POST", "/api/world/signs", {"area": "elusion", "x": 50.0, "y": 60.0, "text": "Hello"}]
+		and int(pen.get("sign_id")) == 12 and (pen.get("delete_button") as Button).visible, sent)
+	pen.call("_input", esc)
+	check("Escape shuts the pen", not pen.visible)
+	# ---- the World tab ----
+	var tab: VBoxContainer = WorldTabScript.new()
+	area.add_child(tab)
+	var place: Button = tab.find_child("placesign", true, false) as Button
+	check("the GM panel's World tab has New sign", place != null and place.text == "New sign")
+	tab.call("place_sign")
+	check("  which opens the pen for a new sign where the owner stands",
+		pen.visible and int(pen.get("sign_id")) == 0 and pen.get("new_at") == Vector2(321, 654))
+	pen.call("close")
+	var sign_src: String = _func_body(_code_src("res://src/world/sign.gd"), "func _process(")
+	check("a sign of the board's opens the pen for the owner at the interact key, not while typing",
+		sign_src.contains("has_meta(&\"sign_id\")") and sign_src.contains("Api.is_owner")
+		and sign_src.contains("is_action_just_pressed(\"interact\")") and sign_src.contains("_typing()")
+		and sign_src.contains("call(&\"edit\", self)"))
+	Api.is_owner = was_owner
+	area.queue_free()
+	await get_tree().process_frame
+	print("  the world's signs: done")
+
+
+func _sign_fetch(path: String, asked: Array, answers: Array) -> Dictionary:
+	"""(_test_the_world_signs().) The board's seam: the path noted, the next
+	answer handed back."""
+	asked.append(path)
+	return answers.pop_front() if not answers.is_empty() else {"ok": false, "status": 0}
+
+
+func _sign_send(method: String, path: String, body: Dictionary, sent: Array, replies: Array) -> Dictionary:
+	"""(_test_the_world_signs().) The pen's seam."""
+	sent.append([method, path, body])
+	return replies.pop_front() if not replies.is_empty() else {"ok": false, "status": 0}
+
+
+func _test_down_in_the_forge_and_the_domes_heat() -> void:
+	section("DOWN IN A FORGE PARTY, AND THE DOME'S HEAT (0.186.0): a fallen player's blows land nowhere and look see-through everywhere; a dome is as hot on every screen")
+	const FireDome := preload("res://src/projectiles/firedome.gd")
+	const ForgeRun := preload("res://src/world/forge/forgerun.gd")
+	const Remote := preload("res://src/characters/remoteplayer.gd")
+	var arena := Node2D.new()
+	add_child(arena)
+	var base := Vector2(-151000.0, 83000.0)
+
+	# ---- THE TANK'S RING ----------------------------------------------------
+	var tank: Node2D = (load("res://scene/characters/tank.tscn") as PackedScene).instantiate()
+	arena.add_child(tank)
+	tank.set_physics_process(false)
+	tank.global_position = base
+	tank.set("max_mana", 1000)
+	tank.set("mana", 1000)
+	tank.call("_activate_aura")
+	tank.call("_tick_aura", 0.1)
+	var lit_standing: bool = bool(tank.get("aura_active"))
+	tank.set("down_in_run", true)
+	tank.call("_tick_aura", 0.1)
+	check("the owner: \"when player is dead his hits still land\" - a tank's ring lit when he falls goes out (the key that puts it out is the one a fall takes away)",
+		lit_standing and not bool(tank.get("aura_active")) and not (tank.get_node(^"firering") as CanvasItem).visible)
+
+	# ---- HIS DOME -----------------------------------------------------------
+	var dummy: CharacterBody2D = _kit_dummy(arena, base + Vector2(0, 3000))
+	for i in 4:
+		await get_tree().physics_frame
+	var his: Node2D = FireDome.spawn(arena, base + Vector2(0, 3010), 10, false, false, tank)
+	his.set_physics_process(false)
+	his.call("advance", FireDome.EDGE_EVERY + 0.01, [dummy])
+	his.call("advance", float(his.get("lasts")) + 0.01, [dummy])
+	check("  a dome he planted standing burns and bursts on, and hurts nothing once he is down",
+		(dummy.get("taken") as Array).is_empty() and int(his.get("touches")) >= 1 and int(his.get("burst_hits")) == 0,
+		dummy.get("taken"))
+	tank.set("down_in_run", false)
+	var standing_dome: Node2D = FireDome.spawn(arena, base + Vector2(0, 3010), 10, false, false, tank)
+	standing_dome.set_physics_process(false)
+	standing_dome.call("advance", FireDome.EDGE_EVERY + 0.01, [dummy])
+	check("  and on his feet, the same dome burns it (the check is real)", not (dummy.get("taken") as Array).is_empty())
+	standing_dome.queue_free()
+
+	# ---- THE WARRIOR'S BARRIER AND A HEALER'S AURA --------------------------
+	var warrior: Node2D = (load("res://scene/characters/warrior.tscn") as PackedScene).instantiate()
+	arena.add_child(warrior)
+	warrior.set_physics_process(false)
+	warrior.global_position = base + Vector2(400, 0)
+	warrior.set("max_mana", 1000)
+	warrior.set("mana", 1000)
+	warrior.call("raise_barrier")
+	var raised: bool = bool(warrior.call("barrier_is_up"))
+	warrior.set("down_in_run", true)
+	warrior.call("_barrier_click", 0.1)
+	check("a warrior's axe barrier comes down when he falls, as in dying", raised and not bool(warrior.call("barrier_is_up")))
+	var healer: Node2D = (load("res://scene/characters/healer.tscn") as PackedScene).instantiate()
+	arena.add_child(healer)
+	healer.set_physics_process(false)
+	healer.global_position = base + Vector2(800, 0)
+	healer.set("max_mana", 1000)
+	healer.set("mana", 1000)
+	healer.set("down_in_run", true)
+	var none: Variant = healer.call("_aura_click", 0.1, true, base + Vector2(820, 0))
+	healer.call("_aura_click", 0.1, false, base + Vector2(820, 0))
+	check("a healer down drops no aura on a right-click, and spends nothing", none == null and int(healer.get("mana")) == 1000)
+	healer.set("down_in_run", false)
+	var dropped: Variant = healer.call("_aura_click", 0.1, true, base + Vector2(820, 0))
+	check("  and standing, the same click drops one (the check is real)", dropped != null)
+
+	# ---- A PET --------------------------------------------------------------
+	var pet: Node2D = (load("res://scene/pets/petfiresprite.tscn") as PackedScene).instantiate()
+	pet.set("owner_player", warrior)
+	arena.add_child(pet)
+	pet.set("player", warrior)
+	pet.set_physics_process(false)
+	pet.global_position = base + Vector2(400, 40)
+	var near_pet: CharacterBody2D = _kit_dummy(arena, base + Vector2(430, 60))
+	for i in 3:
+		await get_tree().physics_frame
+	pet.call("_physics_process", 0.016)
+	var held_fire: bool = pet.get("_current_target") == null
+	warrior.set("down_in_run", false)
+	pet.call("_physics_process", 0.016)
+	check("a pet whose owner is down follows and fights nothing; standing, it picks the monster beside it",
+		held_fire and pet.get("_current_target") == near_pet, [held_fire, pet.get("_current_target"), near_pet, pet.get("player")])
+
+	# ---- SEE-THROUGH ON EVERY SCREEN ----------------------------------------
+	warrior.set("down_in_run", true)
+	var said: Dictionary = Presence.state_for(warrior)
+	warrior.set("down_in_run", false)
+	var said_up: Dictionary = Presence.state_for(warrior)
+	check("a game down sends \"down\" among its effects, and stops on its feet",
+		(said.get("fx") as Array).has(Presence.DOWN_EFFECT) and not (said_up.get("fx") as Array).has(Presence.DOWN_EFFECT),
+		[said.get("fx"), said_up.get("fx")])
+	var them: Node2D = Remote.new()
+	them.user_id = 611
+	arena.add_child(them)
+	them.set_identity({"id": 611, "name": "Fallen", "cls": "tank", "lvl": 9, "v": 2})
+	them.set_process(false)
+	them.call("set_motion", "idledown", [Presence.DOWN_EFFECT], "")
+	var faded: float = them.modulate.a
+	them.call("set_motion", "idledown", [], "")
+	check("  and every other screen draws them see-through, as their own game does (ForgeRun.OUT_ALPHA), and whole again after",
+		is_equal_approx(faded, ForgeRun.OUT_ALPHA) and is_equal_approx(Remote.DOWN_ALPHA, ForgeRun.OUT_ALPHA)
+		and is_equal_approx(them.modulate.a, 1.0), [faded, them.modulate.a])
+
+	# ---- THE DOME'S HEAT ----------------------------------------------------
+	var was_shown: Variant = Settings.get_value("others_attacks")
+	Settings.set_value("others_attacks", true)
+	var at := base + Vector2(0, 5000)
+	them.global_position = at + Vector2(0, 30)
+	var pics: Array = RemoteAttacks.fire(them, ["dome", 0, at.x, at.y, at.x, at.y, 0, 0])
+	var pic: Node2D = pics[0] as Node2D if not pics.is_empty() else null
+	var far_dummy: CharacterBody2D = _kit_dummy(arena, at + Vector2(0, -10))
+	for i in 3:
+		await get_tree().physics_frame
+	if pic != null:
+		pic.set_physics_process(false)
+		pic.call("advance", FireDome.EDGE_EVERY + 0.01, [far_dummy])
+	check("a friend's dome on this screen never heats itself (the owner: \"dome not changing color\" - it heated only from what touched it here)",
+		pic != null and int(pic.get("touches")) >= 1 and is_equal_approx(float(pic.get("heat")), 0.0))
+	var reached: Array = RemoteAttacks.fire(them, ["heat", 0, them.global_position.x, them.global_position.y, at.x, at.y, 0, 204])
+	check("  their game's \"heat\" (the last kind) sets it - 204 of 255 is 0.8 - and its colour with it",
+		RemoteAttacks.KINDS[-1] == "heat" and RemoteAttacks.KINDS[-2] == "dome" and reached.size() == 1 and reached[0] == pic
+		and is_equal_approx(float(pic.get("heat")), 0.8) and pic.call("heat_colour") != FireDome.HEAT_COLOURS[0],
+		[reached, pic.get("heat") if pic != null else null])
+	RemoteAttacks.fire(them, ["heat", 0, them.global_position.x, them.global_position.y, at.x, at.y, 0, 51])
+	RemoteAttacks.fire(them, ["heat", 0, them.global_position.x, them.global_position.y, at.x + 40.0, at.y, 0, 255])
+	check("    an older, cooler word never cools it, and a word for a dome somewhere else is not this one's",
+		is_equal_approx(float(pic.get("heat")), 0.8), pic.get("heat"))
+	Settings.set_value("others_attacks", was_shown)
+
+	# The tank's own dome tells it.
+	Presence.set_process(false)
+	Presence.stop()
+	Presence._phase = "open"
+	Presence.handle_message({"t": "welcome", "id": 7, "v": 2, "books": true, "x": 1})
+	Presence.clock_override_ms = 4000
+	var mine: Node2D = FireDome.spawn(arena, base + Vector2(0, 7000), 10, false, false, tank)
+	mine.set_physics_process(false)
+	tank.global_position = base + Vector2(0, 6990)
+	mine.set("heat", 0.02)
+	mine.call("advance", 0.3, [])
+	var quiet: bool = Presence.attacks_queued().is_empty()
+	mine.set("heat", 0.5)
+	mine.call("advance", 0.3, [])
+	var told: Array = Presence.attacks_queued().duplicate(true)
+	mine.set("heat", 0.53)
+	mine.call("advance", 0.3, [])
+	var after_small: int = Presence.attacks_queued().size()
+	Presence.clock_override_ms = -1
+	Presence.stop()
+	Presence._server_relays = false
+	Presence._last_state = {}
+	Presence.set_process(true)
+	check("the tank's own dome tells its heat when it has risen a step: from him to it, 0 to 255 - and a smaller rise says nothing",
+		quiet and told.size() == 1 and str(told[0][0]) == "heat"
+		and Vector2(float(told[0][2]), float(told[0][3])).is_equal_approx(base + Vector2(0, 6990))
+		and Vector2(float(told[0][4]), float(told[0][5])).is_equal_approx(base + Vector2(0, 7000))
+		and int(told[0][7]) == roundi(0.5 * 255.0) and after_small == 1, [quiet, told, after_small])
+	check("  and a dome's heat is no aim-ring flash on the others' screens",
+		_func_body(_code_src("res://src/characters/remoteplayer.gd"), "func _process(").contains("str(due[1][0]) != \"heat\"")
+		or _code_src("res://src/characters/remoteplayer.gd").contains("and str(due[1][0]) != \"heat\":"))
+	arena.queue_free()
+	await get_tree().process_frame
+	print("  down in the forge and the dome's heat: done")
+
+
+func _test_back_to_town_and_the_games_opened() -> void:
+	section("BACK TO TOWN, CROWNFALL AND THE TABLE OPEN, THE TESTING GROUND FOR EVERYONE (0.186.0)")
+	const Ground := preload("res://src/world/endless/testingground.gd")
+	# ---- TOWN ON THE BAR ----------------------------------------------------
+	var me_script := GDScript.new()
+	me_script.source_code = "extends Node2D\nvar hp: int = 100\nvar is_dying: bool = false\nvar said: Array = []\nfunc show_notice(t: String) -> void:\n\tsaid.append(t)\n"
+	me_script.reload()
+	var me := Node2D.new()
+	me.set_script(me_script)
+	me.add_to_group(&"player")
+	add_child(me)
+	me.global_position = Vector2(-160000, 90000)
+	var hud: Node = (load("res://scene/ui/characterhud.tscn") as PackedScene).instantiate()
+	var went: Array = []
+	var where: Array = ["field"]
+	hud.set("area_now", func() -> String: return str(where[0]))
+	hud.set("town_travel", func() -> void: went.append(true))
+	add_child(hud)
+	await get_tree().process_frame
+	var town: Button = hud.get_node("%townbutton")
+	var row: Array = hud.get_node("%navbuttons").get_children().map(func(c: Node) -> String: return String(c.name))
+	hud.call("paint_town_button")
+	check("the owner: \"a button on screen to return to town for all players\" - Town on the bar, after Map, and in the phone's menu",
+		town != null and row.find("townbutton") == row.find("mapbutton") + 1 and not town.disabled and town.text == "Town"
+		and Array(preload("res://src/ui/touchmenu.gd").ITEMS).has("townbutton"), row)
+	town.pressed.emit()
+	var counting: String = town.text
+	hud.call("tick_town", 1.1)
+	var later: String = town.text
+	hud.call("tick_town", 1.0)
+	hud.call("tick_town", 1.0)
+	check("  pressed, the player stands still while it counts 3, 2, 1 - and then goes home, the way dying does",
+		counting == "Town 3" and later == "Town 2" and went.size() == 1 and town.text == "Town"
+		and str((me.get("said") as Array)[0]).contains("stand still"), [counting, later, went])
+	town.pressed.emit()
+	me.global_position += Vector2(10, 0)
+	hud.call("tick_town", 0.5)
+	hud.call("tick_town", 3.0)
+	var moved_said: String = str((me.get("said") as Array).back())
+	town.pressed.emit()
+	me.set("hp", 90)
+	hud.call("tick_town", 0.5)
+	hud.call("tick_town", 3.0)
+	var hit_said: String = str((me.get("said") as Array).back())
+	me.set("hp", 100)
+	town.pressed.emit()
+	town.pressed.emit()
+	hud.call("tick_town", 3.5)
+	check("  a step, a hit, or Town again calls it off - no escape from a fight",
+		went.size() == 1 and moved_said.contains("moved") and hit_said.begins_with("Hit") and town.text == "Town",
+		[went.size(), moved_said, hit_said])
+	where[0] = "elusion"
+	hud.call("paint_town_button")
+	var in_town: bool = town.disabled
+	where[0] = "forge"
+	hud.call("paint_town_button")
+	var in_run: bool = town.disabled and town.tooltip_text.contains("own way out")
+	where[0] = "field"
+	me.set("is_dying", true)
+	hud.call("paint_town_button")
+	var dying: bool = town.disabled
+	me.set("is_dying", false)
+	hud.call("paint_town_button")
+	check("  grey in town, in a run (it has its own way out), and while dying",
+		in_town and in_run and dying and not town.disabled)
+	hud.queue_free()
+	me.queue_free()
+	var hud_src: String = _code_src("res://src/ui/characterhud.gd")
+	check("  and home is the town's own spawn, as a death's return",
+		_func_body(hud_src, "func _go_to_town(").contains("AreaRegistry.go_to(TOWN_AREA)")
+		and _func_body(hud_src, "func _go_to_town(").contains("GameState.next_spawn_id = \"\""))
+
+	# ---- THE GAMES OPEN -----------------------------------------------------
+	var was_owner: bool = Api.is_owner
+	Api.is_owner = false
+	var card: Node = (load("res://src/ui/minigames/minigamescard.gd") as GDScript).new()
+	add_child(card)
+	card.set("in_party", func() -> bool: return false)
+	card.set("area_now", func() -> String: return "elusion")
+	card.call("paint")
+	var tags: Array = []
+	for tag in card.find_children("tag", "Label", true, false):
+		if (tag as Label).is_visible_in_tree():
+			tags.append((tag as Label).text)
+	var solo_tags: Array = (card.get("testing_box") as Node).find_children("tag", "Label", true, false).map(
+		func(l: Label) -> String: return l.text)
+	check("a player's card: Crownfall, the Beholder's Table and the Testing Ground - none marked TESTING, the Testing Ground SOLO",
+		(card.get("crown_box") as Control).visible and (card.get("pinball_box") as Control).visible
+		and (card.get("testing_box") as Control).visible and not tags.has("TESTING") and solo_tags == ["SOLO"]
+		and not (card.get("testing_go") as Button).disabled, [tags, solo_tags])
+	card.queue_free()
+
+	# ---- THE TESTING GROUND, A PLAYER'S -------------------------------------
+	# The owner's switches the readout on: put back after.
+	var was_shown: bool = PerfOverlay.is_shown()
+	PerfOverlay.set_shown(false)
+	var players: Node = Ground.new()
+	players.set("owner_tools", false)
+	players.set_process(false)
+	add_child(players)
+	var sizes: Array = (players.get("_horde_buttons") as Array).map(func(b: Button) -> String: return String(b.name))
+	players.call("set_horde", 10000)
+	check("a player's Testing Ground: the horde to 3,000 (10,000 can stop a phone), no Find the limit, no work readout",
+		sizes == ["horde0", "horde1000", "horde3000"] and int(players.get("horde")) == 3000 and players.get("sweep") == null
+		and not (players.get("_work_label") as Control).visible and not (players.get("_work_bar") as Control).visible,
+		[sizes, players.get("horde")])
+	players.call("toggle_folded")
+	players.call("toggle_folded")
+	check("  and folding the panel and opening it again never shows the work bar; nor is the readout switched on for a player",
+		not (players.get("_work_bar") as Control).visible and not PerfOverlay.is_shown())
+	players.queue_free()
+	var owners: Node = Ground.new()
+	owners.set("owner_tools", true)
+	owners.set_process(false)
+	add_child(owners)
+	check("  the owner's has all five hordes and Find the limit (the check is real)",
+		(owners.get("_horde_buttons") as Array).size() == Ground.HORDES.size() and owners.get("sweep") != null)
+	owners.queue_free()
+	PerfOverlay.set_shown(was_shown)
+	Api.is_owner = was_owner
+	var warrior: Node2D = (load("res://scene/characters/warrior.tscn") as PackedScene).instantiate()
+	add_child(warrior)
+	warrior.set_physics_process(false)
+	var was_testing: bool = GameState.testing_ground
+	GameState.testing_ground = true
+	var trains_there: bool = bool(warrior.call("_xp_is_earned"))
+	GameState.testing_ground = false
+	var trains_here: bool = bool(warrior.call("_xp_is_earned"))
+	GameState.testing_ground = was_testing
+	check("  and nothing trains there - a horde to stand in is no place to farm Defence; anywhere else it does",
+		not trains_there and trains_here)
+	warrior.queue_free()
+	await get_tree().process_frame
+	print("  back to town and the games opened: done")

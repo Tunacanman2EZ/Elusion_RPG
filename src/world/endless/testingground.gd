@@ -26,6 +26,15 @@ extends Node
 # kept and copied for the spreadsheet. While it sweeps it has the horde and
 # Clear all (hold_controls()), and the panel repaints every SWEEP_REPAINT.
 
+# EVERYONE'S, ALONE (0.186.0). The owner: "it would be cool if testing ground
+# was a public solo player area". The Minigames card shows it to everybody,
+# never in a party (the Endless's arena is the party's room on the server,
+# presence.py ONE ARENA A PARTY; alone it is one of your own). A player has
+# the slime horde to PLAYER_HORDES and Clear all; the owner's measuring - the
+# work readout and its bar, Find the limit, the 5,000 and 10,000 hordes, the
+# GM panel's Spawn - stays the owner's (`owner_tools`). Nothing here pays,
+# and no skill trains (Player._xp_is_earned()): a horde to stand in is no
+# place to farm Defence.
 const GmSpawner := preload("res://src/world/gmspawner.gd")
 const LimitSweep := preload("res://src/world/endless/limitsweep.gd")
 const StressKinds := preload("res://src/world/endless/stresskinds.gd")
@@ -34,6 +43,8 @@ const WorkBar := preload("res://src/world/endless/workbar.gd")
 # 10,000 since 0.175.0 (the owner: "we were able to spawn 5k slimes no frame
 # loss lets try 10,000"; swarm.gd MOST).
 const HORDES := [0, 1000, 3000, 5000, 10000]
+# A player's (0.186.0): 10,000 can stop a weaker computer or a phone.
+const PLAYER_HORDES := [0, 1000, 3000]
 # Slimes made a frame while the horde fills (the swarm's own fill is a rate).
 const FILL_A_FRAME := 250
 # The slimes' strength: a mid run's (endlessrun.gd stage 10).
@@ -62,6 +73,9 @@ var _horde_buttons: Array = []
 var _clear_button: Button = null
 var _repaint_left: float = 0.0
 var sweep: Node = null
+# The owner's measuring tools (EVERYONE'S, ALONE): Api.is_owner when it
+# arrives, unless the suite set it first.
+var owner_tools: Variant = null
 # OUT OF THE WAY (0.153.0): the owner, "the testing ground menues are
 # blocking my viewpoint". Less folds the panel to its title line - the name,
 # the work and More - until More; kept while the game runs (static), so a
@@ -81,12 +95,16 @@ var _label_by_path: Dictionary = {}
 func _ready() -> void:
 	# Every kind but the bosses drawn once as it arrives (examplewarm.gd).
 	add_to_group(&"warm_examples")
-	PerfOverlay.set_shown(true)
+	if owner_tools == null:
+		owner_tools = bool(Api.is_owner)
+	if owner_tools:
+		PerfOverlay.set_shown(true)
 	_set_slimes()
-	sweep = LimitSweep.new()
-	sweep.name = "limitsweep"
-	sweep.set("ground", self)
-	add_child(sweep)
+	if owner_tools:
+		sweep = LimitSweep.new()
+		sweep.name = "limitsweep"
+		sweep.set("ground", self)
+		add_child(sweep)
 	_build()
 	paint()
 
@@ -144,6 +162,7 @@ func _build() -> void:
 	_work_label.tooltip_text = "The game's own work a frame - physics, scripts and drawing - over the last %d frames:\nthe median, and the 95th percentile (the slow ones). Green under %d%% of the budget, amber to it, red past it." \
 		% [COUNT_FRAMES, roundi(AMBER_AT * 100.0)]
 	_work_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_work_label.visible = owner_tools == true
 	top.add_child(_work_label)
 	_top = top
 	_fold_button = Button.new()
@@ -155,6 +174,7 @@ func _build() -> void:
 	top.add_child(_fold_button)
 	_work_bar = WorkBar.make(5.0)
 	_work_bar.name = "workbar"
+	_work_bar.visible = owner_tools == true
 	rows.add_child(_work_bar)
 	_count_label = Label.new()
 	_count_label.name = "counts"
@@ -172,7 +192,7 @@ func _build() -> void:
 	said.add_theme_font_size_override("font_size", 12)
 	controls.add_child(said)
 	var group := ButtonGroup.new()
-	for size in HORDES:
+	for size in hordes():
 		var button := Button.new()
 		button.name = "horde%d" % int(size)
 		button.text = "Off" if int(size) == 0 else GameConstants.commas(int(size))
@@ -197,7 +217,8 @@ func _build() -> void:
 	clear.pressed.connect(clear_all)
 	controls.add_child(clear)
 	_clear_button = clear
-	sweep.call("build", rows, WIDTH)
+	if sweep != null:
+		sweep.call("build", rows, WIDTH)
 	_show_folded()
 	# DRAWN AS ONE PICTURE (0.155.1, hudpicture.gd picture_parts()), as the
 	# readout is: about 30 draw calls a frame for a panel that changes a few
@@ -227,13 +248,19 @@ func _show_folded() -> void:
 		return
 	for child in _top.get_parent().get_children():
 		if child != _top:
-			(child as CanvasItem).visible = not folded
+			(child as CanvasItem).visible = not folded and (child != _work_bar or owner_tools == true)
 	_fold_button.text = "More" if folded else "Less"
 	_panel.custom_minimum_size = Vector2(0.0 if folded else WIDTH, 0.0)
 	# Shrunk from the left, held to the right edge.
 	_panel.offset_right = -8.0
 	_panel.offset_left = -8.0 - _panel.get_combined_minimum_size().x
 	_panel.reset_size()
+
+
+func hordes() -> Array:
+	"""The horde's sizes: all of them for the owner, PLAYER_HORDES for anyone
+	else (EVERYONE'S, ALONE)."""
+	return HORDES if owner_tools == true else PLAYER_HORDES
 
 
 func hold_controls(held: bool) -> void:
@@ -247,7 +274,7 @@ func hold_controls(held: bool) -> void:
 func set_horde(size: int) -> void:
 	"""The slime horde kept at `size` (0 is none); a smaller size than is out
 	clears it first, so it fills back to exactly that."""
-	horde = clampi(size, 0, int(HORDES.back()))
+	horde = clampi(size, 0, int(hordes().back()))
 	var swarm: Node = run.get("swarm") if run != null else null
 	if swarm != null and int(swarm.get("alive")) > horde:
 		swarm.call("clear")
