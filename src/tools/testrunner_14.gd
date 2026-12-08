@@ -3573,7 +3573,7 @@ func _test_move_things() -> void:
 	var moved_now: Array = tool.call("moved")
 	check("  Esc mid-drag puts it back where it was picked up; the bar counts what moved",
 		chest.position == Vector2(12, 30) and moved_now == [tree] and (tool.get("undo") as Array).size() == 1
-		and str((tool.find_child("count", true, false) as Label).text) == "1 moved, not saved", moved_now)
+		and str((tool.find_child("count", true, false) as Label).text) == "1 change, not saved", moved_now)
 	tool.call("take_back")
 	check("  Undo puts the last move back", tree.position == Vector2(10, 20) and (tool.call("moved") as Array).is_empty())
 	tool.call("pick", tree, Vector2(10, 20))
@@ -3674,3 +3674,202 @@ func _test_the_fire_in_the_furnace() -> void:
 		smoke.size() == 2, smoke)
 	house.free()
 	print("  the fire in the furnace: done")
+
+
+func _test_props_added_and_taken_away() -> void:
+	section("PROPS ADDED AND TAKEN AWAY (0.188.0): Move things copies, deletes and places props from a box, and Save writes them into the scene")
+	const MoveTool := preload("res://src/ui/owner/movetool.gd")
+	const SceneText := preload("res://src/ui/owner/scenetext.gd")
+	var sample: String = "\n".join(PackedStringArray([
+		"[gd_scene format=3 uid=\"uid://bmovetest01\"]", "",
+		"[ext_resource type=\"Texture2D\" path=\"res://art/images/firepit.png\" id=\"1_tex\"]", "",
+		"[sub_resource type=\"RectangleShape2D\" id=\"Shape_a\"]", "size = Vector2(4, 4)", "",
+		"[node name=\"fakearea\" type=\"Node2D\" unique_id=10]", "",
+		"[node name=\"ysortworld\" type=\"Node2D\" parent=\".\" unique_id=11]", "",
+		"[node name=\"props\" type=\"Node2D\" parent=\"ysortworld\" unique_id=12]", "",
+		"[node name=\"tree\" type=\"Sprite2D\" parent=\"ysortworld/props\" unique_id=13]",
+		"position = Vector2(10, 20)", "texture = ExtResource(\"1_tex\")", "",
+		"[node name=\"block\" type=\"StaticBody2D\" parent=\"ysortworld/props/tree\" unique_id=14]", "",
+		"[node name=\"shape\" type=\"CollisionShape2D\" parent=\"ysortworld/props/tree/block\" unique_id=15]",
+		"shape = SubResource(\"Shape_a\")", "",
+		"[node name=\"chest\" type=\"Sprite2D\" parent=\"ysortworld/props\" unique_id=16]",
+		"position = Vector2(12, 30)", "texture = ExtResource(\"1_tex\")", "",
+		"[connection signal=\"visibility_changed\" from=\"ysortworld/props/tree\" to=\".\" method=\"queue_redraw\"]", ""]))
+
+	# ---- the file, as text ----
+	var file := SceneText.new()
+	file.read(sample)
+	var same: bool = file.text() == sample
+	file.read(sample.replace("\n", "\r\n"))
+	var same_windows: bool = file.text() == sample.replace("\n", "\r\n")
+	check("a scene read and written back unchanged is the same file, byte for byte (Windows line ends too)", same and same_windows)
+	file.read(sample)
+	var copied: String = file.copy("ysortworld/props/tree", "tree2", Vector2(42, 20))
+	var placed: String = file.add_instance("ysortworld/props", "candle2", "res://scene/crypt/candle.tscn", "uid://bcandletest", Vector2(64, 64))
+	var out: String = file.text()
+	var ids: Array = []
+	for line in out.split("\n"):
+		if line.contains(" unique_id="):
+			ids.append(SceneText.unique_id_of(line))
+	var distinct: Dictionary = {}
+	for id in ids:
+		distinct[id] = true
+	check("  a copy is the thing and all under it again, renamed, with new unique_ids, at its own spot, its signal too",
+		copied == "ysortworld/props/tree2" and out.contains("[node name=\"tree2\" type=\"Sprite2D\" parent=\"ysortworld/props\"")
+		and out.contains("parent=\"ysortworld/props/tree2\"") and out.contains("parent=\"ysortworld/props/tree2/block\"")
+		and out.contains("position = Vector2(42, 20)") and out.contains("from=\"ysortworld/props/tree2\"")
+		and out.contains("[node name=\"tree\" type=\"Sprite2D\" parent=\"ysortworld/props\" unique_id=13]")
+		and ids.size() == 11 and distinct.size() == 11, ids)
+	check("  a box prop is its scene, added once to the file's resources, as the last child of props",
+		placed == "ysortworld/props/candle2"
+		and out.contains("[ext_resource type=\"PackedScene\" uid=\"uid://bcandletest\" path=\"res://scene/crypt/candle.tscn\" id=\"move_1\"]")
+		and out.contains("instance=ExtResource(\"move_1\")]\nposition = Vector2(64, 64)")
+		and out.find("[node name=\"candle2\"") > out.find("[node name=\"chest\""))
+	file.read(sample)
+	var took_tree: bool = file.remove("ysortworld/props/tree")
+	var without_tree: String = file.text()
+	var took_chest: bool = file.remove("ysortworld/props/chest")
+	var without_both: String = file.text()
+	check("  taken away: it and all under it, its signal, and a resource only it used - one still in use stays",
+		took_tree and not without_tree.contains("name=\"tree\"") and not without_tree.contains("name=\"block\"")
+		and not without_tree.contains("[connection") and not without_tree.contains("Shape_a") and without_tree.contains("id=\"1_tex\"")
+		and took_chest and not without_both.contains("1_tex") and not file.remove("ysortworld/props/ghost"), without_both)
+
+	# ---- Godot reads what was written ----
+	var kept_at: String = "user://_props_test_%d.tscn" % Time.get_ticks_usec()
+	var write := FileAccess.open(kept_at, FileAccess.WRITE)
+	write.store_string(out)
+	write.close()
+	var loaded: PackedScene = ResourceLoader.load(kept_at, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	var built: Node = loaded.instantiate() if loaded != null else null
+	check("  and Godot loads the file written: the copy with its children, the box prop as its scene",
+		built != null and built.get_node_or_null("ysortworld/props/tree2/block/shape") is CollisionShape2D
+		and (built.get_node_or_null("ysortworld/props/tree2") as Node2D).position == Vector2(42, 20)
+		and built.get_node_or_null("ysortworld/props/candle2") != null
+		and (built.get_node("ysortworld/props/candle2") as Node).scene_file_path == "res://scene/crypt/candle.tscn")
+	if built != null:
+		built.free()
+
+	# ---- in the game: copy, the box, delete, undo, save ----
+	write = FileAccess.open(kept_at, FileAccess.WRITE)
+	write.store_string(sample)
+	write.close()
+	var area := Node2D.new()
+	area.name = "fakearea"
+	add_child(area)
+	var world := Node2D.new()
+	world.name = "ysortworld"
+	area.add_child(world)
+	var props := Node2D.new()
+	props.name = "props"
+	world.add_child(props)
+	var picture := Image.create(16, 32, false, Image.FORMAT_RGBA8)
+	picture.fill(Color.WHITE)
+	var tree := Sprite2D.new()
+	tree.name = "tree"
+	tree.texture = ImageTexture.create_from_image(picture)
+	tree.position = Vector2(10, 20)
+	props.add_child(tree)
+	var chest := Sprite2D.new()
+	chest.name = "chest"
+	chest.texture = tree.texture
+	chest.position = Vector2(12, 30)
+	props.add_child(chest)
+	var signs := Node2D.new()
+	signs.name = "signboard"
+	world.add_child(signs)
+	var a_sign := Sprite2D.new()
+	a_sign.texture = tree.texture
+	a_sign.set_meta(&"sign_id", 3)
+	signs.add_child(a_sign)
+	var tool: CanvasLayer = MoveTool.new()
+	tool.set("area", area)
+	tool.set("scene_path", kept_at)
+	area.add_child(tool)
+	await get_tree().process_frame
+	var copy: Node2D = tool.call("copy_thing", tree, false)
+	check("Copy: the thing again one tile off, the next free name, counted, chosen",
+		copy != null and str(copy.name) == "tree2" and copy.position == Vector2(26, 36) and copy.get_parent() == props
+		and (copy.get_meta(MoveTool.MADE_META) as Dictionary) == {"copy": "ysortworld/props/tree"}
+		and tool.get("chosen") == copy and str((tool.find_child("count", true, false) as Label).text) == "1 change, not saved")
+	tool.call("take_back")
+	await get_tree().process_frame
+	check("  Undo takes a copy away again", not is_instance_valid(copy) and int(tool.call("changes")) == 0)
+	copy = tool.call("copy_thing", tree, false)
+	tool.call("hold", {"scene": "res://scene/crypt/candle.tscn"}, "candle")
+	var first: Node2D = tool.get("dragging")
+	var see_through: bool = first != null and first.modulate.a < 1.0 and bool(tool.get("carrying"))
+	tool.call("drop")
+	var second: Node2D = tool.get("dragging")
+	var next_ready: bool = second != null and second != first and bool(tool.get("carrying"))
+	tool.call("put_back")
+	await get_tree().process_frame
+	check("the box: its prop in the hand see-through, put down solid, the next one ready - Esc lets the hand go",
+		see_through and first.modulate.a == 1.0 and str(first.name) == "candle2" and first.scene_file_path == "res://scene/crypt/candle.tscn"
+		and next_ready and not is_instance_valid(second) and (tool.get("holding") as Dictionary).is_empty()
+		and (tool.call("made") as Array).size() == 2, [see_through, first.modulate.a, first.name, first.scene_file_path,
+		second, is_instance_valid(second), tool.get("holding"), tool.call("made")])
+	var refused_copy: Variant = tool.call("copy_thing", a_sign, false)
+	var refused_delete: bool = tool.call("delete_thing", a_sign)
+	tool.call("delete_thing", chest)
+	var out_of_world: bool = chest.get_parent() == null and is_instance_valid(chest)
+	tool.call("take_back")
+	var back: bool = chest.get_parent() == props
+	tool.call("delete_thing", chest)
+	check("Delete takes it out of the world, kept for Undo; a server sign is copied and taken away in its own editor",
+		out_of_world and back and chest.get_parent() == null and refused_copy == null and not refused_delete
+		and int(tool.call("changes")) == 3, tool.call("changes"))
+	var wrote: bool = tool.call("save")
+	var saved: String = FileAccess.get_file_as_string(kept_at)
+	var reread: PackedScene = ResourceLoader.load(kept_at, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	var rebuilt: Node = reread.instantiate() if reread != null else null
+	check("  Save writes it all - the copy, the box's candle, the chest gone - and Godot loads the scene",
+		wrote and saved.contains("[node name=\"tree2\"") and saved.contains("position = Vector2(26, 36)")
+		and saved.contains("path=\"res://scene/crypt/candle.tscn\"") and not saved.contains("name=\"chest\"")
+		and rebuilt != null and rebuilt.get_node_or_null("ysortworld/props/tree2/block/shape") != null
+		and rebuilt.get_node_or_null("ysortworld/props/candle2") != null and rebuilt.get_node_or_null("ysortworld/props/chest") == null
+		and str((tool.find_child("status", true, false) as Label).text).contains("2 added, 1 taken away"),
+		(tool.find_child("status", true, false) as Label).text)
+	if rebuilt != null:
+		rebuilt.free()
+	check("  and then nothing is unsaved: the chest is freed, the new things are the file's, Undo starts again",
+		not is_instance_valid(chest) and int(tool.call("changes")) == 0 and (tool.get("undo") as Array).is_empty()
+		and not copy.has_meta(MoveTool.MADE_META))
+	var late: Node2D = tool.call("copy_thing", tree, false)
+	tool.call("done")
+	tool.call("done")
+	await get_tree().process_frame
+	check("  Done twice with a copy not saved: the copy goes, and the tool closes",
+		not is_instance_valid(late) and not is_instance_valid(tool))
+	check("  names: \"pillar5\" is a pillar", MoveTool.base_name("pillar5") == "pillar" and MoveTool.base_name("tree") == "tree")
+
+	# ---- the box ----
+	var again: CanvasLayer = MoveTool.new()
+	again.set("area", area)
+	again.set("scene_path", kept_at)
+	area.add_child(again)
+	await get_tree().process_frame
+	again.call("show_box", true)
+	await get_tree().process_frame
+	var box: Control = again.get("box")
+	var called: Array = []
+	for entry in box.get("entries"):
+		called.append(str(entry["called"]))
+	check("the box: what is here already, one of each kind, then the game's prop scenes - not doors, levers, loot, the anvil or the sign",
+		box != null and box.visible and called.has("tree") and called.has("candle") and called.has("firepit")
+		and called.has("bankchest") and called.has("smithhouse") and called.has("animatedshrub") and not called.has("lever")
+		and not called.has("teleports") and not called.has("anvil") and not called.has("sign") and not called.has("lootbag")
+		and called.count("tree") == 1, called)
+	(box.find_child("search", true, false) as LineEdit).text = "candle"
+	box.call("_on_search", "candle")
+	var shown: Array = []
+	for entry in box.get("entries"):
+		if (entry["cell"] as Control).visible:
+			shown.append(str(entry["called"]))
+	check("  its search keeps the props whose name holds the words", not shown.is_empty()
+		and shown.all(func(n: String) -> bool: return n.contains("candle")), shown)
+	again.call("done")
+	area.queue_free()
+	await get_tree().process_frame
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(kept_at))
+	print("  props added and taken away: done")

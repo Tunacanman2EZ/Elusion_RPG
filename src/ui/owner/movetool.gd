@@ -1,11 +1,15 @@
 # movetool.gd - Move things (0.187.0): the owner drags what stands in an
 # area with the mouse - houses, signs, chests, the firepit, trees, flowers -
-# and Save writes the new spots into the area's scene file.
+# and Save writes the new spots into the area's scene file. AND ADDS AND TAKES
+# AWAY (0.188.0): Copy, Delete, and a box of every prop to place.
 #
 # The owner: "i was wondering if i could have the power to move objects like
 # houses signs chest or firepit in the game and being able to save after I
 # move stuff instead of having to move in in godot just drag and drop with my
-# mouse ... like the sims". Opened from GM panel > World > Move things.
+# mouse ... like the sims". Then: "having the power to add props to any scene
+# would benefit me a lot ... simple things like props should be managable"
+# (monsters he places in Godot: the server knows them). Opened from GM panel
+# > World > Move things.
 #
 # ONLY FROM GODOT (F5). Save writes res://scene/<area>.tscn, which only a game
 # run from the editor can write - an exported game's res:// is packed and
@@ -19,18 +23,31 @@
 # doors to other areas (a destination of their own, leavetown.gd, ladder.gd).
 # Monsters never stand under props.
 #
-# SAVE CHANGES ONLY THE MOVED LINES (retext()). Each moved thing's [node]
-# header is found in the .tscn by its name and parent, and its `position = `
-# line replaced - or added where Godot would put it, when it had none (it
-# stood where its own scene put it). Nothing else in the file is touched, so
-# the diff is the moves alone. Godot then asks to Reload the scene: yes. The
-# game's own copy of the scene is read again too, so leaving and coming back
-# shows the new spots without a restart.
+# ADDING AND TAKING AWAY (0.188.0):
+#   Copy (Ctrl+D)   the thing under the mouse, again, carried by the mouse
+#                   until a click puts it down (the button: one tile off,
+#                   chosen); a copy of anything that moves
+#   Delete (Del)    the chosen thing out of the world; Undo puts it back
+#   Props           the box (propbox.gd): one of each kind already here, and
+#                   every prop scene in the game's folders, with pictures -
+#                   pick one, and each click places one more until
+#                   right-click or Esc
+# A server sign is copied and taken away in its own editor (walk up, E).
+#
+# SAVE CHANGES ONLY WHAT CHANGED (scenetext.gd). A moved thing's
+# `position =` line; a copy's [node] lines copied from its first one's (and
+# everything under it), with new unique_ids; a box prop as a new [node] of
+# its scene (its [ext_resource] added when the file had none); a deleted
+# thing's lines gone, with any resource only it used. Nothing else in the
+# file is touched. Godot then asks to Reload the scene: yes. The game's own
+# copy of the scene is read again too, so leaving and coming back shows it
+# all without a restart. After a Save, Undo starts again from there.
 #
 # A TILE AT A TIME: a drag moves a thing in whole ground tiles (16 px in
 # town) from where it stood, so what was lined up stays lined up; Shift, to
-# the pixel. Ctrl+Z takes back the last move; Esc mid-drag (or right-click)
-# puts it back where it was picked up; Ctrl+S saves.
+# the pixel. A box prop lands on the tile grid. Ctrl+Z takes back the last
+# change; Esc mid-drag (or right-click) puts it back where it was picked up;
+# Ctrl+S saves.
 #
 # THE WORLD HOLDS STILL UNDER IT: a sheet over the whole screen takes every
 # click, so picking a thing up never swings a weapon (player.gd only reads
@@ -40,64 +57,84 @@ extends CanvasLayer
 
 const THEME := preload("res://assets/themes/rpg_ui_theme.tres")
 const SignEditor := preload("res://src/ui/owner/signeditor.gd")
+const SceneText := preload("res://src/ui/owner/scenetext.gd")
+const PropBox := preload("res://src/ui/owner/propbox.gd")
 
 # Above the sign editor (60): the bar is the one thing to click while moving.
 const LAYER := 70
 const GROUP := &"movetool"
 const SIGN_META := &"sign_id"
 const SIGN_PATH := "/api/world/signs"
+# On a thing made here and not saved yet: how Save writes it -
+# {"copy": the path of the thing in the file it copies} or {"scene": a prop
+# scene's res:// path}.
+const MADE_META := &"move_made"
 # Where an area's things stand.
 const LISTS := ["ysortworld/props", "ysortworld/interactables"]
+# Where a box prop goes.
+const PROPS := "ysortworld/props"
 # A door to another area: these name where it goes.
 const DOOR_KEYS := ["destination_scene", "destination_scene_path", "target_spawn_id"]
 # The ground's tile when an area has no tile set to ask.
 const TILE := 16.0
 # A thing with nothing drawn and no shape is this big around its spot.
 const BARE := 16.0
-# The properties Godot writes before a Node2D's position (Node's and
-# CanvasItem's), so a position added where there was none goes where Godot
-# itself would write it, and its next save of the scene moves nothing.
-const BEFORE_POSITION := ["process_mode", "process_priority",
-	"process_physics_priority", "process_thread_group", "physics_interpolation_mode",
-	"auto_translate_mode", "editor_description", "unique_name_in_owner", "visible",
-	"modulate", "self_modulate", "show_behind_parent", "top_level", "clip_children",
-	"light_mask", "visibility_layer", "z_index", "z_as_relative", "y_sort_enabled",
-	"texture_filter", "texture_repeat", "material", "use_parent_material"]
+# A new thing in the mouse's hand, see-through till it is put down.
+const CARRIED_ALPHA := 0.6
 const GOLD := Color(0.929, 0.729, 0.302)
 const QUIET := Color(0.55, 0.51, 0.45)
 const SAY_GOOD := Color(0.55, 0.85, 0.5)
 const SAY_BAD := Color(0.95, 0.45, 0.35)
 const SAY_NOTE := Color(0.8, 0.78, 0.72)
 const AMBER := Color(0.95, 0.75, 0.3)
-# Moved and not saved yet: a thin green edge, so the owner sees what changed.
+# Changed and not saved yet: a thin green edge, so the owner sees what changed.
 const MOVED_EDGE := Color(0.55, 0.85, 0.5, 0.7)
+const HOVER_EDGE := Color(0.929, 0.729, 0.302, 0.55)
 const TAG_GROUND := Color(0.08, 0.07, 0.06, 0.88)
-const HINT := "Drag to move, a tile at a time  -  Shift: to the pixel  -  Ctrl+Z: undo  -  Esc: put a drag back"
+const HINT := "Drag: a tile at a time (Shift: to the pixel)  -  Ctrl+D: copy  -  Del: delete  -  Ctrl+Z: undo  -  Ctrl+S: save"
 
 # The area being changed: the scene the owner stands in. Set before adding.
 var area: Node = null
 # Its scene file, which Save writes. THE SUITE'S SEAM: a copy.
 var scene_path: String = ""
 var grid: float = TILE
-# Where each thing touched stands in the scene file, by thing. A server
-# sign is never here: it is saved as it lands.
+# Where each thing in the file stands there, by thing, once touched. A
+# server sign is never here: it is saved as it lands.
 var home: Dictionary = {}
-# Every move, oldest first: {"thing", "from", "to"}.
+# Things made here (Copy, the box) and not saved: they carry MADE_META.
+var added: Array = []
+# Things taken away and not saved: {"thing", "parent", "index"}. Kept, out
+# of the tree, so Undo (or Done) can put them back.
+var gone: Array = []
+# Every change, oldest first: {"kind": "move", "thing", "from", "to"},
+# {"kind": "add", "thing"}, {"kind": "delete", "thing", "parent", "index"}.
 var undo: Array = []
 var hovered: Node2D = null
+# The thing last picked up: what Copy and Delete act on.
+var chosen: Node2D = null
 var dragging: Node2D = null
 var drag_from: Vector2 = Vector2.ZERO
 var press_at: Vector2 = Vector2.ZERO
-# Done pressed once with moves not saved; a second Done puts them back.
+# A new thing following the mouse until a click puts it down (not a press-
+# and-drag): a Ctrl+D copy, or the box's.
+var carrying: bool = false
+# The box's pick, placed again after each click: a recipe (MADE_META's) and
+# its name.
+var holding: Dictionary = {}
+# Done pressed once with changes not saved; a second Done puts them back.
 var leaving: bool = false
 # THE SUITE'S SEAM: (path, body) -> an Api-shaped answer, for a server sign.
 var send: Callable = Callable()
 
 var sheet: Control = null
 var bar: PanelContainer = null
+var box: Control = null
 var where_label: Label = null
 var count_label: Label = null
 var status_label: Label = null
+var copy_button: Button = null
+var delete_button: Button = null
+var props_button: Button = null
 var save_button: Button = null
 var undo_button: Button = null
 var done_button: Button = null
@@ -134,10 +171,24 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if hovered != null and not is_instance_valid(hovered):
 		hovered = null
+	if chosen != null and not is_instance_valid(chosen):
+		chosen = null
 	if dragging != null and not is_instance_valid(dragging):
 		dragging = null
+		carrying = false
 	# The camera follows the owner, so the outlines are drawn again each frame.
 	sheet.queue_redraw()
+
+
+func _notification(what: int) -> void:
+	# Things taken away and never put back are nobody's: freed with the tool
+	# (the area left with them unsaved, or saved without them).
+	if what == NOTIFICATION_PREDELETE:
+		for entry in gone:
+			var thing: Variant = (entry as Dictionary).get("thing")
+			if is_instance_valid(thing) and not (thing as Node).is_inside_tree():
+				(thing as Node).free()
+		gone.clear()
 
 
 # =============================================================================
@@ -203,16 +254,16 @@ static func rect_of(thing: Node2D) -> Rect2:
 	var parts: Array[Node] = [thing]
 	parts.append_array(thing.find_children("*", "", true, false))
 	for pass_number in 2:
-		var box := Rect2()
+		var bounds := Rect2()
 		var any: bool = false
 		for part in parts:
 			var r: Rect2 = _drawn_rect(part) if pass_number == 0 else _shape_rect(part)
 			if r.size == Vector2.ZERO:
 				continue
-			box = r if not any else box.merge(r)
+			bounds = r if not any else bounds.merge(r)
 			any = true
 		if any:
-			return box
+			return bounds
 	return Rect2(thing.global_position - Vector2(BARE, BARE) * 0.5, Vector2(BARE, BARE))
 
 
@@ -298,12 +349,33 @@ func thing_at(world: Vector2) -> Node2D:
 	return best
 
 
+# For the box (propbox.gd), which cannot preload this script back.
+func area_things() -> Array[Node2D]:
+	return things_in(area)
+
+
+func can_move(node: Node) -> bool:
+	return movable(node)
+
+
+func rect_for(node: Node2D) -> Rect2:
+	return rect_of(node)
+
+
+func plain_name(called: String) -> String:
+	return base_name(called)
+
+
 func to_world(screen: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform().affine_inverse() * screen
 
 
 func to_screen_rect(world_rect: Rect2) -> Rect2:
 	return get_viewport().get_canvas_transform() * world_rect
+
+
+func mouse_world() -> Vector2:
+	return to_world(sheet.get_local_mouse_position())
 
 
 # =============================================================================
@@ -315,10 +387,11 @@ func pick(thing: Node2D, world: Vector2) -> void:
 		return
 	dragging = thing
 	hovered = thing
+	chosen = thing
 	press_at = world
 	drag_from = thing.position
 	leaving = false
-	if not thing.has_meta(SIGN_META) and not home.has(thing):
+	if not thing.has_meta(SIGN_META) and not thing.has_meta(MADE_META) and not home.has(thing):
 		home[thing] = thing.position
 
 
@@ -339,19 +412,32 @@ func drag_to(world: Vector2, free: bool) -> void:
 
 func drop() -> void:
 	var thing: Node2D = dragging
+	var was_carried: bool = carrying
 	dragging = null
+	carrying = false
 	if thing == null or not is_instance_valid(thing):
 		_paint()
 		return
-	if thing.position != drag_from:
-		undo.append({"thing": thing, "from": drag_from, "to": thing.position})
+	if was_carried:
+		# A new thing put down: solid again, and one change to undo.
+		thing.modulate.a = 1.0
+		undo.append({"kind": "add", "thing": thing})
+		chosen = thing
+		if not holding.is_empty():
+			_take_from_box(mouse_world())
+	elif thing.position != drag_from:
+		undo.append({"kind": "move", "thing": thing, "from": drag_from, "to": thing.position})
 		if thing.has_meta(SIGN_META):
 			_tell_server(thing)
 	_paint()
 
 
 func put_back() -> void:
-	"""Esc mid-drag: back where it was picked up."""
+	"""Esc mid-drag: back where it was picked up. A new thing still in the
+	hand is not put down at all."""
+	if carrying:
+		_drop_carried()
+		return
 	if dragging != null and is_instance_valid(dragging):
 		dragging.position = drag_from
 		dragging.reset_physics_interpolation()
@@ -359,8 +445,22 @@ func put_back() -> void:
 	_paint()
 
 
+func _drop_carried() -> void:
+	"""The new thing in the hand, gone, and the box's pick let go."""
+	var thing: Node2D = dragging
+	dragging = null
+	carrying = false
+	holding = {}
+	if thing != null and is_instance_valid(thing):
+		added.erase(thing)
+		thing.queue_free()
+	if box != null:
+		box.call(&"show_held", "")
+	_paint()
+
+
 func take_back() -> void:
-	"""Undo: the last move, put back."""
+	"""Undo: the last change, taken back - a move, a new thing, a deletion."""
 	if dragging != null:
 		put_back()
 		return
@@ -369,22 +469,229 @@ func take_back() -> void:
 		var thing: Variant = last.get("thing")
 		if not is_instance_valid(thing):
 			continue
-		(thing as Node2D).position = last.get("from")
-		(thing as Node2D).reset_physics_interpolation()
-		if (thing as Node2D).has_meta(SIGN_META):
-			_tell_server(thing as Node2D)
+		match str(last.get("kind", "move")):
+			"add":
+				added.erase(thing)
+				if chosen == thing:
+					chosen = null
+				(thing as Node).queue_free()
+			"delete":
+				var parent: Node = last.get("parent")
+				if not is_instance_valid(parent):
+					continue
+				parent.add_child(thing as Node)
+				parent.move_child(thing as Node, mini(int(last.get("index", 0)), parent.get_child_count() - 1))
+				(thing as Node2D).reset_physics_interpolation()
+				gone = gone.filter(func(e: Dictionary) -> bool: return e.get("thing") != thing)
+			_:
+				(thing as Node2D).position = last.get("from")
+				(thing as Node2D).reset_physics_interpolation()
+				if (thing as Node2D).has_meta(SIGN_META):
+					_tell_server(thing as Node2D)
 		break
 	leaving = false
 	_paint()
 
 
+# =============================================================================
+# COPY, DELETE, AND THE BOX
+# =============================================================================
+
+func copy_thing(thing: Node2D, carry: bool) -> Node2D:
+	"""`thing` again: carried by the mouse (Ctrl+D), or one tile off it and
+	chosen (the button). Null, and why on the bar, when it cannot be."""
+	if thing == null or not is_instance_valid(thing):
+		_say("Point at something, or pick it up, to copy it.", SAY_NOTE)
+		return null
+	if thing.has_meta(SIGN_META):
+		_say("A server sign is copied in its own editor: walk up to it and press E.", SAY_NOTE)
+		return null
+	var recipe: Dictionary = made_from(thing)
+	var copy: Node2D = thing.duplicate() as Node2D
+	copy.name = free_name(thing.get_parent(), base_name(str(thing.name)))
+	copy.set_meta(MADE_META, recipe)
+	thing.get_parent().add_child(copy)
+	copy.position = thing.position + Vector2(grid, grid)
+	copy.reset_physics_interpolation()
+	added.append(copy)
+	leaving = false
+	if carry:
+		_carry(copy, mouse_world())
+	else:
+		undo.append({"kind": "add", "thing": copy})
+		chosen = copy
+	_say("A copy of %s. Save writes it into the scene." % str(thing.name), SAY_NOTE)
+	_paint()
+	return copy
+
+
+func delete_thing(thing: Node2D) -> bool:
+	"""`thing` out of the world till Save (or Undo, or Done) - kept, not freed."""
+	if thing == null or not is_instance_valid(thing):
+		_say("Pick something up first, then Delete.", SAY_NOTE)
+		return false
+	if thing.has_meta(SIGN_META):
+		_say("A server sign is taken away in its own editor: walk up to it and press E.", SAY_NOTE)
+		return false
+	if dragging == thing:
+		put_back()
+		if not is_instance_valid(thing):
+			return false
+	var parent: Node = thing.get_parent()
+	var index: int = thing.get_index()
+	parent.remove_child(thing)
+	gone.append({"thing": thing, "parent": parent, "index": index})
+	undo.append({"kind": "delete", "thing": thing, "parent": parent, "index": index})
+	if chosen == thing:
+		chosen = null
+	if hovered == thing:
+		hovered = null
+	leaving = false
+	_say("%s taken away. Undo puts it back; Save makes it so." % str(thing.name), SAY_NOTE)
+	_paint()
+	return true
+
+
+func hold(recipe: Dictionary, called: String) -> void:
+	"""The box's pick: a new one in the hand now, and another after each
+	click, until right-click or Esc."""
+	if carrying:
+		_drop_carried()
+	holding = recipe.duplicate()
+	holding["called"] = called
+	_take_from_box(mouse_world())
+	if box != null:
+		box.call(&"show_held", called)
+
+
+func _take_from_box(world: Vector2) -> void:
+	var fresh: Node2D = make(holding)
+	if fresh == null:
+		holding = {}
+		if box != null:
+			box.call(&"show_held", "")
+		return
+	var parent: Node2D = fresh.get_parent() as Node2D
+	var local: Vector2 = parent.to_local(world) if parent != null else world
+	fresh.position = (local / grid).round() * grid
+	fresh.reset_physics_interpolation()
+	_carry(fresh, world)
+	_say("Placing %s - click to put one down, again for another; right-click or Esc stops." % str(holding.get("called", "")), SAY_NOTE)
+
+
+func make(recipe: Dictionary) -> Node2D:
+	"""A new thing from a recipe, in the area and counted as added; null when
+	the recipe's scene or source is gone."""
+	var fresh: Node2D = null
+	var parent: Node = null
+	if recipe.has("scene"):
+		var packed: PackedScene = load(str(recipe["scene"])) as PackedScene
+		fresh = packed.instantiate() as Node2D if packed != null else null
+		parent = area.get_node_or_null(PROPS) if area != null else null
+		if parent == null and area != null:
+			parent = area.get_node_or_null(NodePath(LISTS[1]))
+		if fresh != null:
+			fresh.name = free_name(parent, base_name(str(recipe["scene"]).get_file().get_basename()))
+	elif recipe.has("copy"):
+		var source: Node2D = area.get_node_or_null(NodePath(str(recipe["copy"]))) as Node2D if area != null else null
+		if source != null:
+			fresh = source.duplicate() as Node2D
+			parent = source.get_parent()
+			fresh.name = free_name(parent, base_name(str(source.name)))
+	if fresh == null or parent == null:
+		if fresh != null:
+			fresh.free()
+		_say("That one cannot be made here.", SAY_BAD)
+		return null
+	fresh.set_meta(MADE_META, {"scene": recipe["scene"]} if recipe.has("scene") else {"copy": recipe["copy"]})
+	parent.add_child(fresh)
+	added.append(fresh)
+	leaving = false
+	return fresh
+
+
+func _carry(thing: Node2D, world: Vector2) -> void:
+	dragging = thing
+	carrying = true
+	press_at = world
+	drag_from = thing.position
+	thing.modulate.a = CARRIED_ALPHA
+	_paint()
+
+
+func made_from(thing: Node2D) -> Dictionary:
+	"""How Save writes a copy of `thing`: its own recipe when it is new, else a
+	copy of its lines in the file."""
+	if thing.has_meta(MADE_META):
+		return (thing.get_meta(MADE_META) as Dictionary).duplicate()
+	return {"copy": str(area.get_path_to(thing))}
+
+
+static func base_name(called: String) -> String:
+	"""A name with its number off: "pillar5" -> "pillar"."""
+	var end: int = called.length()
+	while end > 1 and called[end - 1].is_valid_int():
+		end -= 1
+	return called.substr(0, end)
+
+
+func free_name(parent: Node, base: String) -> String:
+	"""`base` with the next number no child here - nor in the file, nor taken
+	away and not saved - has."""
+	var taken: Dictionary = {}
+	if parent != null:
+		for child in parent.get_children():
+			taken[str(child.name)] = true
+	for entry in gone:
+		var thing: Variant = (entry as Dictionary).get("thing")
+		if is_instance_valid(thing):
+			taken[str((thing as Node).name)] = true
+	if parent != null and area != null and scene_path != "":
+		var file := SceneText.new()
+		file.read(FileAccess.get_file_as_string(scene_path))
+		for called in file.names_under(str(area.get_path_to(parent))):
+			taken[str(called)] = true
+	var n: int = 2
+	while taken.has("%s%d" % [base, n]):
+		n += 1
+	return "%s%d" % [base, n]
+
+
+# =============================================================================
+# WHAT IS NOT SAVED
+# =============================================================================
+
 func moved() -> Array[Node2D]:
-	"""What stands somewhere other than the scene file says."""
+	"""Things of the file standing somewhere other than the file says."""
 	var list: Array[Node2D] = []
 	for thing in home.keys():
-		if is_instance_valid(thing) and (thing as Node2D).position != home[thing]:
+		if is_instance_valid(thing) and (thing as Node).is_inside_tree() and not added.has(thing) \
+				and (thing as Node2D).position != home[thing]:
 			list.append(thing as Node2D)
 	return list
+
+
+func made() -> Array[Node2D]:
+	"""Things made here, standing in the world, not saved."""
+	var list: Array[Node2D] = []
+	for thing in added:
+		if is_instance_valid(thing) and (thing as Node).is_inside_tree() and not (carrying and thing == dragging):
+			list.append(thing as Node2D)
+	return list
+
+
+func taken_away() -> Array:
+	"""Things of the file taken away and not saved: {"thing", "parent", "index"}."""
+	var list: Array = []
+	for entry in gone:
+		var thing: Variant = (entry as Dictionary).get("thing")
+		if is_instance_valid(thing) and not added.has(thing):
+			list.append(entry)
+	return list
+
+
+func changes() -> int:
+	return moved().size() + made().size() + taken_away().size()
 
 
 func _tell_server(thing: Node2D) -> void:
@@ -412,40 +719,84 @@ func _put(path: String, body: Dictionary) -> Dictionary:
 # =============================================================================
 
 func save() -> bool:
-	"""Write every moved thing's spot into the scene file. True when written."""
+	"""Every change into the scene file. True when written."""
 	if dragging != null:
 		put_back()
-	var list: Array[Node2D] = moved()
-	if list.is_empty():
-		_say("Nothing moved yet - nothing to save.", SAY_NOTE)
+	var moving: Array[Node2D] = moved()
+	var making: Array[Node2D] = made()
+	var taking: Array = taken_away()
+	if moving.is_empty() and making.is_empty() and taking.is_empty():
+		_say("Nothing changed yet - nothing to save.", SAY_NOTE)
 		return false
 	var text: String = FileAccess.get_file_as_string(scene_path)
 	if text == "":
 		_say("Could not read %s." % scene_path.get_file(), SAY_BAD)
 		return false
-	var moves: Array = []
-	for thing in list:
-		moves.append({"name": str(thing.name), "parent": str(area.get_path_to(thing.get_parent())),
-			"at": thing.position, "thing": thing})
-	var written: Dictionary = retext(text, moves)
-	var saved: Array = written.get("saved", [])
-	var missing: Array = written.get("missing", [])
-	if saved.is_empty():
-		_say("None of them is in %s - move them in Godot." % scene_path.get_file(), SAY_BAD)
+	var file := SceneText.new()
+	file.read(text)
+	var missing: Array = []
+	var wrote_made: Array = []
+	# New things first, while what they copy is still in the file as it was.
+	for thing in making:
+		var recipe: Dictionary = thing.get_meta(MADE_META)
+		var parent_path: String = str(area.get_path_to(thing.get_parent()))
+		var at_path: String = ""
+		if recipe.has("scene"):
+			var scene: String = str(recipe["scene"])
+			var uid: int = ResourceLoader.get_resource_uid(scene)
+			at_path = file.add_instance(parent_path, str(thing.name), scene,
+				ResourceUID.id_to_text(uid) if uid != ResourceUID.INVALID_ID else "", thing.position)
+		else:
+			at_path = file.copy(str(recipe["copy"]), str(thing.name), thing.position)
+		if at_path == "":
+			missing.append(str(thing.name))
+		else:
+			wrote_made.append(thing)
+	var wrote_moved: Array = []
+	for thing in moving:
+		if file.set_position(str(area.get_path_to(thing)), thing.position):
+			wrote_moved.append(thing)
+		else:
+			missing.append(str(thing.name))
+	var wrote_gone: Array = []
+	for entry in taking:
+		var thing: Node = entry.get("thing")
+		var parent: Node = entry.get("parent")
+		if is_instance_valid(parent) and file.remove(str(area.get_path_to(parent)) + "/" + str(thing.name)):
+			wrote_gone.append(entry)
+		else:
+			missing.append(str(thing.name))
+	if wrote_made.is_empty() and wrote_moved.is_empty() and wrote_gone.is_empty():
+		_say("None of it is in %s - change it in Godot." % scene_path.get_file(), SAY_BAD)
 		return false
-	var file := FileAccess.open(scene_path, FileAccess.WRITE)
-	if file == null:
+	var out := FileAccess.open(scene_path, FileAccess.WRITE)
+	if out == null:
 		_say("Could not write %s (error %d)." % [scene_path.get_file(), FileAccess.get_open_error()], SAY_BAD)
 		return false
-	file.store_string(str(written.get("text", "")))
-	file.close()
-	for move in saved:
-		var thing: Variant = (move as Dictionary).get("thing")
-		if is_instance_valid(thing):
-			home[thing] = (move as Dictionary).get("at")
-	_read_scene_again()
+	out.store_string(file.text())
+	out.close()
+	# What is saved is the file's now: new things are its own, the moved
+	# stand at home, the taken-away are freed, and Undo starts again here.
+	for thing in wrote_made:
+		thing.remove_meta(MADE_META)
+		added.erase(thing)
+		home[thing] = thing.position
+	for thing in wrote_moved:
+		home[thing] = thing.position
+	for entry in wrote_gone:
+		gone.erase(entry)
+		(entry.get("thing") as Node).free()
+	undo.clear()
 	leaving = false
-	var said: String = "Saved %d to %s. In Godot, press Reload when it asks." % [saved.size(), scene_path.get_file()]
+	_read_scene_again()
+	var parts: PackedStringArray = PackedStringArray()
+	if not wrote_moved.is_empty():
+		parts.append("%d moved" % wrote_moved.size())
+	if not wrote_made.is_empty():
+		parts.append("%d added" % wrote_made.size())
+	if not wrote_gone.is_empty():
+		parts.append("%d taken away" % wrote_gone.size())
+	var said: String = "Saved %s in %s. In Godot, press Reload when it asks." % [", ".join(parts), scene_path.get_file()]
 	if not missing.is_empty():
 		said += " Not in the file, so not saved: %s." % ", ".join(PackedStringArray(missing))
 	if area != null and not area.find_children("*", "NavigationRegion2D", true, false).is_empty():
@@ -460,60 +811,26 @@ static func retext(text: String, moves: Array) -> Dictionary:
 	{"name", "parent", "at"} (parent as the file says it, "." for the root's
 	children). Returns {"text", "saved": the moves written, "missing": the
 	names not found}."""
-	var eol: String = "\r\n" if text.contains("\r\n") else "\n"
-	var lines: PackedStringArray = text.split(eol)
-	var heads: Dictionary = {}
-	for i in lines.size():
-		var line: String = lines[i]
-		if not line.begins_with("[node name=\""):
-			continue
-		var name_end: int = line.find("\"", 12)
-		var parent_at: int = line.find(" parent=\"")
-		if name_end < 0 or parent_at < 0:
-			continue
-		var parent_end: int = line.find("\"", parent_at + 9)
-		heads[line.substr(parent_at + 9, parent_end - parent_at - 9) + "|" + line.substr(12, name_end - 12)] = i
-	var todo: Array = []
+	var file := SceneText.new()
+	file.read(text)
+	var saved: Array = []
 	var missing: Array = []
 	for move in moves:
-		var key: String = str(move.get("parent", "")) + "|" + str(move.get("name", ""))
-		if heads.has(key):
-			todo.append([int(heads[key]), move])
+		var parent: String = str(move.get("parent", ""))
+		var called: String = str(move.get("name", ""))
+		if file.set_position(called if parent == "." else parent + "/" + called, move.get("at")):
+			saved.append(move)
 		else:
-			missing.append(str(move.get("name", "")))
-	# From the bottom up, so a line added never moves a header still to come.
-	todo.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
-	var saved: Array = []
-	for item in todo:
-		var head: int = item[0]
-		var said: String = "position = " + vector_text(item[1].get("at"))
-		var insert_at: int = head + 1
-		var replaced: bool = false
-		var j: int = head + 1
-		while j < lines.size() and lines[j] != "" and not lines[j].begins_with("["):
-			var key: String = lines[j].get_slice(" = ", 0)
-			if key == "position":
-				lines[j] = said
-				replaced = true
-				break
-			if insert_at == j and BEFORE_POSITION.has(key):
-				insert_at = j + 1
-			j += 1
-		if not replaced:
-			lines.insert(insert_at, said)
-		saved.append(item[1])
-	return {"text": eol.join(lines), "saved": saved, "missing": missing}
+			missing.append(called)
+	return {"text": file.text(), "saved": saved, "missing": missing}
 
 
 static func vector_text(v: Vector2) -> String:
-	"""As Godot writes it: Vector2(1680, 512), Vector2(10.5, -3)."""
-	return "Vector2(%s, %s)" % [number_text(v.x), number_text(v.y)]
+	return SceneText.vector_text(v)
 
 
 static func number_text(n: float) -> String:
-	if is_equal_approx(n, roundf(n)):
-		return str(int(roundf(n)))
-	return str(n)
+	return SceneText.number_text(n)
 
 
 func _read_scene_again() -> void:
@@ -528,19 +845,31 @@ func _read_scene_again() -> void:
 # =============================================================================
 
 func done() -> void:
-	"""Close. With moves not saved, the first press says so; the second puts
-	them back where the file has them."""
+	"""Close. With changes not saved, the first press says so; the second puts
+	it all back as the file has it."""
 	if dragging != null:
 		put_back()
-	var left: Array[Node2D] = moved()
-	if not left.is_empty() and not leaving:
+	var count: int = changes()
+	if count > 0 and not leaving:
 		leaving = true
-		_say("%d not saved: Save them, or press Done again to put them back." % left.size(), SAY_BAD)
+		_say("%d not saved: Save them, or press Done again to put it all back." % count, SAY_BAD)
 		_paint()
 		return
-	for thing in left:
+	for thing in moved():
 		thing.position = home[thing]
 		thing.reset_physics_interpolation()
+	for thing in added:
+		if is_instance_valid(thing):
+			(thing as Node).queue_free()
+	added.clear()
+	for i in range(gone.size() - 1, -1, -1):
+		var entry: Dictionary = gone[i]
+		var parent: Node = entry.get("parent")
+		var thing: Node = entry.get("thing")
+		if is_instance_valid(parent) and is_instance_valid(thing):
+			parent.add_child(thing)
+			parent.move_child(thing, mini(int(entry.get("index", 0)), parent.get_child_count() - 1))
+	gone.clear()
 	queue_free()
 
 
@@ -565,12 +894,12 @@ func _build() -> void:
 	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bar.offset_top = 10.0
 	add_child(bar)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	bar.add_child(box)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 4)
+	bar.add_child(rows)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	box.add_child(row)
+	rows.add_child(row)
 	var names := VBoxContainer.new()
 	names.add_theme_constant_override("separation", 0)
 	row.add_child(names)
@@ -581,15 +910,25 @@ func _build() -> void:
 	count_label.custom_minimum_size = Vector2(150.0, 0.0)
 	count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	save_button = _button(row, "Save", "Write the new spots into the scene file (Ctrl+S)", save)
+	copy_button = _button(row, "Copy", "Copy what you picked up, one tile off (Ctrl+D copies what the mouse is on)", _on_copy_pressed)
+	copy_button.name = "copy"
+	delete_button = _button(row, "Delete", "Take away what you picked up (Del) - Undo puts it back", _on_delete_pressed)
+	delete_button.name = "delete"
+	props_button = _button(row, "Props", "Every prop to place: what is here, and the game's own", _on_props_pressed)
+	props_button.name = "props"
+	props_button.toggle_mode = true
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(6.0, 0.0)
+	row.add_child(gap)
+	save_button = _button(row, "Save", "Write every change into the scene file (Ctrl+S)", save)
 	save_button.name = "save"
 	SignEditor._dress(save_button, Color(0.6, 0.44, 0.14), Color(0.95, 0.78, 0.4), Color(0.12, 0.08, 0.03))
-	undo_button = _button(row, "Undo", "Put the last move back (Ctrl+Z)", take_back)
+	undo_button = _button(row, "Undo", "Take back the last change (Ctrl+Z)", take_back)
 	undo_button.name = "undo"
 	done_button = _button(row, "Done", "Stop moving things", done)
 	done_button.name = "done"
-	_words(box, HINT, 11, QUIET)
-	status_label = _words(box, "", 12, SAY_NOTE)
+	_words(rows, HINT, 11, QUIET)
+	status_label = _words(rows, "", 12, SAY_NOTE)
 	status_label.name = "status"
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.custom_minimum_size = Vector2(560.0, 0.0)
@@ -616,15 +955,44 @@ func _button(row: HBoxContainer, words: String, hint: String, pressed: Callable)
 	return b
 
 
+func _on_copy_pressed() -> void:
+	copy_thing(chosen, false)
+
+
+func _on_delete_pressed() -> void:
+	delete_thing(chosen)
+
+
+func _on_props_pressed() -> void:
+	show_box(props_button.button_pressed)
+
+
+func show_box(on: bool) -> void:
+	"""The box of props, opened (built the first time) or closed."""
+	if on and box == null:
+		box = PropBox.new()
+		box.set("tool", self)
+		add_child(box)
+	if box != null:
+		box.visible = on
+	if props_button.button_pressed != on:
+		props_button.set_pressed_no_signal(on)
+	if not on and carrying and not holding.is_empty():
+		_drop_carried()
+
+
 func _paint() -> void:
 	"""The count and the buttons, as things stand."""
-	var count: int = moved().size()
-	count_label.text = "Nothing moved yet" if count == 0 and home.is_empty() \
-		else ("All saved" if count == 0 else "%d moved, not saved" % count)
+	var count: int = changes()
+	count_label.text = ("Nothing changed yet" if home.is_empty() and undo.is_empty() else "All saved") if count == 0 \
+		else ("1 change, not saved" if count == 1 else "%d changes, not saved" % count)
 	count_label.add_theme_color_override("font_color", AMBER if count > 0 else SAY_NOTE)
 	save_button.disabled = count == 0
 	undo_button.disabled = undo.is_empty() and dragging == null
-	sheet.mouse_default_cursor_shape = Control.CURSOR_MOVE if hovered != null else Control.CURSOR_ARROW
+	var can: bool = chosen != null and is_instance_valid(chosen) and not chosen.has_meta(SIGN_META)
+	copy_button.disabled = not can
+	delete_button.disabled = not can
+	sheet.mouse_default_cursor_shape = Control.CURSOR_MOVE if hovered != null or carrying else Control.CURSOR_ARROW
 	sheet.queue_redraw()
 
 
@@ -655,12 +1023,17 @@ func _on_sheet_input(event: InputEvent) -> void:
 		return
 	if click.button_index == MOUSE_BUTTON_LEFT:
 		if click.pressed:
+			if carrying:
+				drop()
+				return
 			var world: Vector2 = to_world(click.position)
 			var thing: Node2D = thing_at(world)
 			if thing != null:
 				pick(thing, world)
-				_paint()
-		elif dragging != null:
+			else:
+				chosen = null
+			_paint()
+		elif dragging != null and not carrying:
 			drop()
 	elif click.button_index == MOUSE_BUTTON_RIGHT and click.pressed and dragging != null:
 		put_back()
@@ -670,8 +1043,14 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
+	# Typing in the box's search is the search's.
+	var typing: Control = get_viewport().gui_get_focus_owner()
+	if typing is LineEdit and key.keycode != KEY_ESCAPE:
+		return
 	if key.keycode == KEY_ESCAPE:
-		if dragging != null:
+		if typing is LineEdit:
+			typing.release_focus()
+		elif dragging != null:
 			put_back()
 		else:
 			done()
@@ -681,6 +1060,13 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif key.ctrl_pressed and key.keycode == KEY_S:
 		save()
+		get_viewport().set_input_as_handled()
+	elif key.ctrl_pressed and key.keycode == KEY_D:
+		if not carrying:
+			copy_thing(hovered if hovered != null else chosen, true)
+		get_viewport().set_input_as_handled()
+	elif key.keycode == KEY_DELETE and not carrying:
+		delete_thing(chosen if chosen != null else hovered)
 		get_viewport().set_input_as_handled()
 
 
@@ -693,11 +1079,13 @@ func _tag(thing: Node2D) -> String:
 
 
 func _draw_sheet() -> void:
-	for thing in moved():
-		if thing != hovered and thing != dragging:
+	for thing in moved() + made():
+		if thing != hovered and thing != dragging and thing != chosen:
 			_outline(thing, MOVED_EDGE, 1.0, "")
-	var lit: Node2D = dragging if dragging != null else hovered
-	if lit != null and is_instance_valid(lit):
+	if hovered != null and is_instance_valid(hovered) and hovered != chosen and hovered != dragging:
+		_outline(hovered, HOVER_EDGE, 1.0, str(hovered.name) if chosen == null else "")
+	var lit: Node2D = dragging if dragging != null else chosen
+	if lit != null and is_instance_valid(lit) and lit.is_inside_tree():
 		_outline(lit, GOLD, 2.0, _tag(lit))
 
 

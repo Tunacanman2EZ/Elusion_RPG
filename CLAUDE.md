@@ -16193,6 +16193,50 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Props added and taken away: Copy, Delete and the props box (0.188.0)
+
+The owner: "having the power to add props to any scene would benefit me a
+lot if adding monsters or something i will do here because its a huge
+server change but simple things like props should be managable", then "yes
+please improve and upgrade on it as needed", and of the box's pictures:
+"some of the props are off screen etc make symetrical". Move things
+(movetool.gd) now adds and takes away, still only from Godot (F5).
+- **Copy** (bar button: one tile off, chosen; **Ctrl+D**: the thing under
+  the mouse, carried until a click). **Delete** (button or Del): out of the
+  tree, kept for Undo. A server sign is copied and deleted in its own
+  editor. New names: the base name plus the next number free among the
+  children, the file and the taken-away (`free_name()`).
+- **Props** opens the box (src/ui/owner/propbox.gd, right side): "Here
+  already" - one of each kind in the area (`kind_key()`: its scene, or its
+  picture), placed as a copy - then every prop scene of scene/crypt,
+  scene/plants, scene/walls and scene/interactables, placed as a new
+  instance. SKIP: building parts, lever, loot bag, spike door, teleports,
+  the anvil (one each in town and Forge) and sign.tscn (signs are the
+  server's). A search keeps the names holding its words. Pick one: it is
+  in the hand see-through (CARRIED_ALPHA), lands on the tile grid, and each
+  click places another until right-click or Esc.
+- **Pictures**: each prop stood in a 192 px cell of one SubViewport (shrunk
+  only to fit, physics interpolation off on its holder - otherwise it is
+  drawn where it was added, not where it was put), scripts, sounds, lights
+  and particles taken out; one frame drawn; each cell cut to
+  `get_used_rect()`, scaled to 56 px (up to 4x) and centred in 64
+  (`picture_of()`). None in a headless run.
+- **Save** (src/ui/owner/scenetext.gd, the file read as sections and
+  joined back byte for byte): copies first (`copy()`: the node and all
+  under it, its [editable] lines and connections, new unique_ids read
+  digit by digit - `to_int()` on the rest of a header line takes the
+  ExtResource id's digits too), box props (`add_instance()`: the scene's
+  [ext_resource] reused or added as "move_N", the node as the parent's last
+  child), moves (`set_position()`), deletions (`remove()`: the subtree, its
+  connections and [editable] lines, and any resource only they used). Says
+  "Saved 2 moved, 3 added, 1 taken away". After a Save, Undo starts again.
+- Undo kinds: move, add, delete. Done with changes asks once, then puts
+  moves back, frees the new and re-adds the taken away.
+- `_test_props_added_and_taken_away()` (testrunner_14): the text edits,
+  Godot loading the written file, copy, the box's hand, delete, undo, save,
+  Done, the box's entries and search. The existing member-shadowing scan
+  caught a local `box` in rect_of() hiding the new member.
+
 ### Move things' Save, without a warning (0.187.2)
 
 The owner's Errors tab, running from Godot: "GDScript::reload: The local
