@@ -360,6 +360,7 @@ func _run_all() -> void:
 	await _test_more_power_and_a_table_without_a_freeze()
 	await _test_the_talk_flag()
 	await _test_move_things()
+	_test_the_fire_in_the_furnace()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()
 	_test_the_table_never_traps_a_ball()

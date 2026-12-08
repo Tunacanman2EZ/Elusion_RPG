@@ -749,9 +749,13 @@ func _test_the_cooking_window_cooks_meals() -> void:
 
 	bread_cook.pressed.emit()
 	await _larder_wait(ended.bind(1), 5.0)
-	var first: Dictionary = server.asked[0] if not server.asked.is_empty() else {}
+	# NOT THE SKILL TRAINER'S (0.187.1): its 20-second flush can land in this
+	# window with XP an earlier test left, and it is not the cook's - it was
+	# what failed here once the suite's timing moved by a test or two.
+	var cooked: Array = server.asked.filter(func(a: Dictionary) -> bool: return str(a.get("path", "")) != "/api/skill/train")
+	var first: Dictionary = cooked[0] if not cooked.is_empty() else {}
 	check("Cook asks /api/cooking/recipe for one of that meal, by its recipe id and nothing else",
-		server.asked.size() == 1 and str(first.get("path", "")) == "/api/cooking/recipe"
+		cooked.size() == 1 and str(first.get("path", "")) == "/api/cooking/recipe"
 		and (first.get("body", {}) as Dictionary).get("recipe_id") == "zz_larder_bread"
 		and not (first.get("body", {}) as Dictionary).has("item_id")
 		and (first.get("body", {}) as Dictionary).has("slot"), server.asked)
@@ -3146,9 +3150,12 @@ func _test_the_anvil_stands_by_the_shop() -> void:
 	var house_of: Node = placed.get_parent()
 	while house_of != null and house_of != town and str(house_of.name) != "smithhouse":
 		house_of = house_of.get_parent()
-	check("  in the smith's house, by the shop - within twenty tiles of its door",
-		house_of != null and str(house_of.name) == "smithhouse" and at.distance_to(door_at) < 320.0,
-		"%s from the door at %s" % [at, door_at])
+	# WHEREVER THE OWNER PUTS THE HOUSE (0.187.1): with Move things he drags
+	# the smithy where he likes, so "beside the shop" is his to decide, not
+	# the suite's - the anvil only has to be in the smith's house.
+	check("  in the smith's house, wherever the owner has put it",
+		house_of != null and str(house_of.name) == "smithhouse",
+		"%s from the shop's door at %s" % [at, door_at])
 	# THE SHOP'S ROOF LIFTS FOR ANYBODY INSIDE ITS TRIGGER, which reaches well
 	# past the walls. Standing at the anvil - anywhere its reach can see your
 	# feet - must not show the shop's insides.

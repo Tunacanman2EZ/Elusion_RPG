@@ -16193,6 +16193,33 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The fire in the furnace, smoke from the chimney (0.187.1)
+
+The owner: "i want to put my fire pit inside of the furnace and add smoke
+effects at the top of the chimney", with pictures of the smithy's chimney
+and its furnace (scene/walls/smithhouse.tscn, Ahvassa's art).
+- **The town's one fire pit** is now `interiorfurniture/firepit` in the
+  smith's house (an instance of scene/interactables/firepit.tscn, editable
+  children): its root at (0, -72), just in front of the furnace sprite in
+  the y-sort; its picture at (0, -24), scale 0.85, so it burns in the
+  furnace's arch; its own block (`body/collision`) off - the furnace's block
+  stands there. Its reach (radius 27) still takes in a player at the
+  furnace's front, so lighting and cooking are as before. Hidden from the
+  street with the rest of the inside (shop.gd). The square's fire pit is
+  gone from elusion.tscn.
+- **Smoke**: two CPUParticles2D sharing `Curve_smokegrow` and
+  `Gradient_smoke` - `smithexterior/roofsmoke` at (0, -190), the roof's
+  chimney, and `interiorfurniture/furnacesmoke` at (0, -150), the furnace's
+  own chimney, each shown with its half of the house. Squares drawn in code
+  (no texture), 16 at a time, 3.5 s each, preprocessed so smoke is rising on
+  arrival, z_index 2 over the roof, drifting a little right.
+- **The owner's first moves with Move things** (elusion.tscn, shipped
+  here): the smithy to (372, 780), the bank chest to (-26, 918).
+- Tests: `_test_the_fire_in_the_furnace()` (testrunner_14). The anvil's
+  "by the shop" distance is gone (the owner places the smithy where he
+  likes now); the cook test leaves out the skill trainer's 20-second flush,
+  which began landing in its window as the suite's timing moved.
+
 ### Move things: the owner drags the world, and Save writes the scene (0.187.0)
 
 The owner: "i was wondering if i could have the power to move objects like

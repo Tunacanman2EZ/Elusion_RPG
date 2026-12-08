@@ -3499,8 +3499,8 @@ func _test_move_things() -> void:
 	var names: Array = []
 	for thing in MoveTool.things_in(town):
 		names.append(str(thing.name))
-	check("  in the town: the houses, the chest, the firepit, the fishing spot, the tree, the sign - not the road out",
-		names.has("smithhouse") and names.has("shophouse") and names.has("bankchest") and names.has("firepit")
+	check("  in the town: the houses, the chest, the fishing spot, the tree, the sign - not the road out",
+		names.has("smithhouse") and names.has("shophouse") and names.has("bankchest")
 		and names.has("fishingspot") and names.has("largetree") and names.has("sign") and not names.has("leavetown"), names)
 	check("  it opens for the owner in a game run from Godot, and says why not otherwise",
 		MoveTool.refusal(true, true, town) == "" and MoveTool.refusal(false, true, town).contains("owner")
@@ -3637,3 +3637,40 @@ func _move_tool_send(path: String, body: Dictionary, asked: Array) -> Dictionary
 	"""_test_move_things(): the server, taking a sign's move."""
 	asked.append([path, body])
 	return {"ok": true, "status": 200, "data": {}}
+
+
+func _test_the_fire_in_the_furnace() -> void:
+	section("THE FIRE IN THE FURNACE (0.187.1): the town's fire pit burns in the smithy's furnace, and smoke rises from the chimney")
+	var town_src: String = FileAccess.get_file_as_string("res://scene/elusion.tscn")
+	var house: Node2D = (load("res://scene/walls/smithhouse.tscn") as PackedScene).instantiate() as Node2D
+	var fire: Node2D = house.get_node_or_null("interiorfurniture/firepit") as Node2D
+	var furnace: Sprite2D = house.get_node_or_null("interiorfurniture/forge") as Sprite2D
+	check("the owner: \"i want to put my fire pit inside of the furnace\" - one fire pit, in the smithy, none left on the square",
+		fire != null and fire.get_script() != null and (fire.get_script() as Script).resource_path == "res://src/world/firepit.gd"
+		and not town_src.contains("res://scene/interactables/firepit.tscn") and furnace != null)
+	if fire == null or furnace == null:
+		house.free()
+		return
+	# The furnace's mouth, in the house's own space: the picture's arch.
+	var top_left: Vector2 = furnace.position + furnace.offset
+	var mouth := Rect2(top_left + Vector2(10, 42), Vector2(40, 30))
+	var flame: AnimatedSprite2D = fire.get_node("animatedsprite2d") as AnimatedSprite2D
+	var drawn: Rect2 = Rect2(fire.position + flame.position - Vector2(16, 16) * flame.scale, Vector2(32, 32) * flame.scale)
+	check("  it burns in the furnace's mouth, drawn in front of the furnace, hidden with the rest of the inside from the street",
+		mouth.encloses(drawn) and fire.position.y > furnace.position.y and fire.get_parent().name == "interiorfurniture", [mouth, drawn])
+	var reach: CollisionShape2D = fire.get_node("collisionshape2d") as CollisionShape2D
+	var block: CollisionShape2D = house.get_node("walls/forge") as CollisionShape2D
+	var front: Vector2 = block.position + Vector2(0, (block.shape as RectangleShape2D).size.y * 0.5 + 6.0)
+	check("  it is still lit and cooked at: its reach takes in a player at the furnace's front, and its own block stands aside for the furnace's",
+		(fire.position + reach.position).distance_to(front) < (reach.shape as CircleShape2D).radius
+		and (fire.get_node("body/collision") as CollisionShape2D).disabled, front)
+	var smoke: Array = []
+	for path in ["smithexterior/roofsmoke", "interiorfurniture/furnacesmoke"]:
+		var puffs: CPUParticles2D = house.get_node_or_null(path) as CPUParticles2D
+		if puffs != null and puffs.emitting and puffs.texture == null and puffs.z_index > 0 and puffs.preprocess > 0.0 \
+				and puffs.position.y < furnace.position.y + furnace.offset.y + 10.0:
+			smoke.append(path)
+	check("  smoke from the roof's chimney outside and the furnace's chimney inside - squares drawn in code, no picture, over the roof, already rising on arrival",
+		smoke.size() == 2, smoke)
+	house.free()
+	print("  the fire in the furnace: done")

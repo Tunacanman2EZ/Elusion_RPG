@@ -3,6 +3,7 @@
 [ext_resource type="Texture2D" uid="uid://bkwh3ok4j066w" path="res://art/shophouses/smithhouse.png" id="1_sheet"]
 [ext_resource type="Script" uid="uid://ddwqwfk2e6blj" path="res://src/world/shop.gd" id="2_shop"]
 [ext_resource type="PackedScene" path="res://scene/interactables/anvil.tscn" id="3_anvil"]
+[ext_resource type="PackedScene" uid="uid://cf7n3w3rl1pfp" path="res://scene/interactables/firepit.tscn" id="4_firepit"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_forge"]
 size = Vector2(54, 16)
@@ -15,6 +16,14 @@ radius = 6.0
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_crate"]
 size = Vector2(13, 5)
+
+[sub_resource type="Curve" id="Curve_smokegrow"]
+_data = [Vector2(0, 0.45), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="Gradient_smoke"]
+offsets = PackedFloat32Array(0, 0.12, 0.55, 1)
+colors = PackedColorArray(0.6, 0.58, 0.56, 0, 0.62, 0.6, 0.58, 0.82, 0.7, 0.69, 0.67, 0.45, 0.78, 0.78, 0.78, 0)
 
 [node name="smithhouse" type="Node2D"]
 y_sort_enabled = true
@@ -277,6 +286,37 @@ offset = Vector2(0, -81)
 region_enabled = true
 region_rect = Rect2(286, 254, 60, 81)
 
+[node name="firepit" parent="interiorfurniture" instance=ExtResource("4_firepit")]
+position = Vector2(0, -72)
+
+[node name="animatedsprite2d" parent="interiorfurniture/firepit"]
+position = Vector2(0, -24)
+scale = Vector2(0.85, 0.85)
+
+[node name="collision" parent="interiorfurniture/firepit/body"]
+disabled = true
+
+[node name="furnacesmoke" type="CPUParticles2D" parent="interiorfurniture"]
+z_index = 2
+position = Vector2(0, -150)
+amount = 16
+lifetime = 3.5
+preprocess = 3.5
+randomness = 0.3
+emission_shape = 3
+emission_rect_extents = Vector2(4, 1)
+direction = Vector2(0.12, -1)
+spread = 10.0
+gravity = Vector2(3, -2)
+initial_velocity_min = 9.0
+initial_velocity_max = 14.0
+damping_min = 1.0
+damping_max = 2.0
+scale_amount_min = 5.0
+scale_amount_max = 8.0
+scale_amount_curve = SubResource("Curve_smokegrow")
+color_ramp = SubResource("Gradient_smoke")
+
 [node name="workbench" type="Sprite2D" parent="interiorfurniture"]
 texture_filter = 1
 position = Vector2(-65, -47)
@@ -309,6 +349,27 @@ position = Vector2(41, -49)
 
 [node name="smithexterior" type="Node2D" parent="."]
 y_sort_enabled = true
+
+[node name="roofsmoke" type="CPUParticles2D" parent="smithexterior"]
+z_index = 2
+position = Vector2(0, -190)
+amount = 16
+lifetime = 3.5
+preprocess = 3.5
+randomness = 0.3
+emission_shape = 3
+emission_rect_extents = Vector2(4, 1)
+direction = Vector2(0.12, -1)
+spread = 10.0
+gravity = Vector2(3, -2)
+initial_velocity_min = 9.0
+initial_velocity_max = 14.0
+damping_min = 1.0
+damping_max = 2.0
+scale_amount_min = 5.0
+scale_amount_max = 8.0
+scale_amount_curve = SubResource("Curve_smokegrow")
+color_ramp = SubResource("Gradient_smoke")
 
 [node name="house" type="Node2D" parent="smithexterior"]
 y_sort_enabled = true
@@ -590,3 +651,5 @@ polygon = PackedVector2Array(68.0, -43.0, 67.2, -37.7, 64.7, -32.5, 60.6, -27.6,
 
 [connection signal="body_entered" from="trigger" to="trigger" method="_on_body_entered"]
 [connection signal="body_exited" from="trigger" to="trigger" method="_on_body_exited"]
+
+[editable path="interiorfurniture/firepit"]
