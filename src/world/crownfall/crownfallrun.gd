@@ -121,7 +121,15 @@ const BLIGHT_EVERY := 9.0
 const BLIGHT_MOST := 6
 # A bonus every BONUS_EVERY bricks (the maps hold hundreds now), at most
 # CAPS_MOST falling at once - a ? brick always drops one, the cap aside.
-const BONUS_EVERY := 30
+#
+# MORE POWER, TOGETHER (0.186.1). Lord, playing it: "u should try to allow
+# multiple powers simultaneously even doing one level is a chore". They
+# could run together all along (`active`), and seldom did: one every 30
+# bricks, 6 to 12 seconds each, and one caught again only started over. Now
+# one every 15, each lasting half as long again (BONUS), and one caught while
+# it runs ADDS its time, to STACK_MOST times its own (_take()).
+const BONUS_EVERY := 15
+const STACK_MOST := 2.0
 const CAPS_MOST := 3
 # A reaction says its name at most every REACT_WORD_GAP seconds; a clash says
 # nothing (the owner's pictures: words piled up).
@@ -454,17 +462,20 @@ const EDGE := Color(0.36, 0.32, 0.27)
 # every LIFE_EVERY-th bonus. CAN_FALL is each kind once, for the panel.
 const BONUS_ORDER := ["multi", "laser", "element", "shield", "magnet", "wide", "split", "fire", "element", "slow", "big"]
 const CAN_FALL := ["multi", "laser", "shield", "wide", "fire", "slow", "magnet", "split", "big", "element", "life"]
+# (0.186.1, MORE POWER, TOGETHER: each half as long again - Wide was 9,
+# Laser 6, Shield 8, Fireball 6, Slow 6, Magnet 12, Split 10, Big Ball 8,
+# the Elemental Ball 12.)
 const BONUS := {
-	"wide": {"name": "Wide", "land": "earth", "secs": 9.0},
-	"laser": {"name": "Laser", "land": "fire", "secs": 6.0},
+	"wide": {"name": "Wide", "land": "earth", "secs": 13.0},
+	"laser": {"name": "Laser", "land": "fire", "secs": 9.0},
 	"multi": {"name": "x3 Balls", "land": "light", "secs": 0.0},
-	"shield": {"name": "Shield", "land": "water", "secs": 8.0},
-	"fire": {"name": "Fireball", "land": "fire", "secs": 6.0},
-	"slow": {"name": "Slow", "land": "ice", "secs": 6.0},
-	"magnet": {"name": "Magnet", "land": "dark", "secs": 12.0},
-	"split": {"name": "Split", "land": "wind", "secs": 10.0},
-	"big": {"name": "Big Ball", "land": "earth", "secs": 8.0},
-	"element": {"name": "Elemental Ball", "land": "light", "secs": 12.0},
+	"shield": {"name": "Shield", "land": "water", "secs": 12.0},
+	"fire": {"name": "Fireball", "land": "fire", "secs": 9.0},
+	"slow": {"name": "Slow", "land": "ice", "secs": 9.0},
+	"magnet": {"name": "Magnet", "land": "dark", "secs": 18.0},
+	"split": {"name": "Split", "land": "wind", "secs": 15.0},
+	"big": {"name": "Big Ball", "land": "earth", "secs": 12.0},
+	"element": {"name": "Elemental Ball", "land": "light", "secs": 18.0},
 	"life": {"name": "Extra Life", "land": "fire", "secs": 0.0},
 }
 # MAGNET: a ball landing on the paddle sticks where it lands, and goes at a
@@ -501,6 +512,12 @@ var score: int = 0
 var combo: int = 0
 var best_combo: int = 0
 var target_x: float = 640.0
+# THE PADDLE UNDER THE MOUSE (0.186.1). Lord: "the pad speed is slow while
+# playing with mouse" - it chased the pointer at PADDLE_SPEED. The screen
+# says when the mouse has it (crownfallscreen.gd `_by_mouse`), and then it
+# is where the mouse is; keys and a finger keep the speed, and what slows it
+# on purpose - iced, heavy, tugged - still does (hexed still turns it round).
+var by_mouse: bool = false
 var paddle_x: float = 640.0
 var paddle_w: float = PADDLE_W
 var stunned: float = 0.0
@@ -1595,6 +1612,9 @@ func step(dt: float) -> void:
 			var way: float = signf(want - paddle_x) if absf(want - paddle_x) > 6.0 else 0.0
 			paddle_v = move_toward(paddle_v, way * PADDLE_SPEED * 0.55, (900.0 if way != 0.0 else 260.0) * dt)
 			paddle_x += paddle_v * dt
+		elif by_mouse and tugged <= 0.0 and heavy <= 0.0:
+			paddle_v = 0.0
+			paddle_x = want
 		else:
 			paddle_v = 0.0
 			paddle_x = move_toward(paddle_x, want, PADDLE_SPEED * (0.3 if tugged > 0.0 else 1.0)
@@ -2759,7 +2779,9 @@ func _take(kind: String) -> void:
 					more.append(_ball(b["p"], (b["v"] as Vector2).rotated(deg_to_rad(a))))
 		balls.append_array(more)
 	else:
-		active[kind] = float(info["secs"])
+		# One caught while it runs adds its time (MORE POWER, TOGETHER).
+		var secs: float = float(info["secs"])
+		active[kind] = minf(float(active.get(kind, 0.0)) + secs, secs * STACK_MOST)
 
 
 func _lasers(dt: float) -> void:

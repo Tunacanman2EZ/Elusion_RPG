@@ -16193,6 +16193,57 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### More power in Crownfall, the paddle under the mouse, a table without a freeze (the same 0.186.1)
+
+Lord (a co-owner), after his first games: "For brick breaker u should try to
+allow multiple powers simultaneously even doing one level is a chore. And
+the pad speed is slow while playing with mouse. For pinball when we first
+play it freezes for a bit after we launch the ball and before it enters But
+after a few freezes it becomes smooth".
+- **MORE POWER, TOGETHER** (crownfallrun.gd): powers could always run
+  together (`active`) and seldom did. BONUS_EVERY 15 (was 30); every BONUS
+  half as long again (Wide 13, Laser 9, Shield 12, Fireball 9, Slow 9,
+  Magnet 18, Split 15, Big Ball 12, the Elemental Ball 18); and one caught
+  while it runs ADDS its time, to STACK_MOST (2) times its own (`_take()`).
+- **THE PADDLE UNDER THE MOUSE**: crownfallscreen.gd sets the run's
+  `by_mouse` (the mouse has it, no key, no finger), and `step()` puts the
+  paddle where the mouse is; keys and fingers keep PADDLE_SPEED, and iced,
+  heavy and tugged still slow it (hexed still turns it round).
+- **A FIRST LAUNCH WITHOUT A FREEZE** (pinballrun.gd): the cover drew the
+  table twice from the plunger - its foot only - so the browser readied
+  the rest the first time each part came into view. Now
+  pinballscreen.gd draws `warm_looks()` (13) looks behind the cover:
+  `warm_look(i)` sets the camera WARM_STEP (300) further up the table each,
+  pulled back WARM_PULL, with every hidden Node3D shown on the first (73 on
+  the table; lights and cameras aside); `warm_done()` hides them again and
+  puts the camera on the ball.
+- Tests: `_test_more_power_and_a_table_without_a_freeze()` (testrunner_14):
+  the stacking, the numbers, the paddle three ways, and a real table built
+  in its own world - 13 looks, the camera climbing, every hidden part
+  shown, all as it was after. Each broken on purpose and watched go red.
+
+### The sign pen, dressed (0.186.1)
+
+The owner, with a picture of the first pen: "double check if i change these
+the server keeps it", and "upgrade the ui for me". The server keeps them:
+`world_signs` rows in the database, which an update backs up and never
+resets, and the starting signs are put in once only (`world_signs_seeded`),
+so his words are never written over (the API's test_signs.py SG-1: a second
+boot adds none, a sign taken away stays away).
+- **The pen** (signeditor.gd, THE PEN, DRESSED): a header like the GM
+  panel's - "Sign 5" or "A new sign" in its gold, "Elusion - everyone sees
+  it" under it, a × (Esc) in place of Close; **WHAT PLAYERS SEE**, the
+  words in a sign's own box (the theme's panel, white at PREVIEW_SIZE) on
+  a dark ground, live as they are typed; WORDS; "Ctrl+Enter saves" beside
+  the count, amber from NEAR (90%) of a limit and red past it; Save in
+  gold, Move here and Copy, Delete in red at the far end; what the server
+  said; "Everyone sees a change within about 10 seconds."
+- **Held by the right edge** (anchors 1, `offset_right` -EDGE, growing
+  left): placed by `size` it was placed before its layout had its width and
+  ran off the screen.
+- Tests: `_test_the_world_signs()` gained the header, the live preview, the
+  amber count, the right edge, Ctrl+Enter and the ×.
+
 ### Signs the owner writes in the game, and a first fight of three (0.186.0)
 
 The owner: "if i could edit the signs freely as gm that would be even cooler

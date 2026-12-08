@@ -461,6 +461,14 @@ func _open_steps() -> void:
 		return
 	run.call("build_world_now")
 	_cover_step(3, words)
+	# A FIRST LAUNCH WITHOUT A FREEZE (pinballrun.gd, 0.186.1): the whole
+	# table, every part of it, drawn once behind the cover
+	var looks: int = int(run.call("warm_looks"))
+	for i in looks:
+		run.call("warm_look", i)
+		if not await _shown(mine):
+			return
+	run.call("warm_done")
 	# two draws of the table behind the cover: a phone readies its shaders
 	if not await _shown(mine) or not await _shown(mine):
 		return

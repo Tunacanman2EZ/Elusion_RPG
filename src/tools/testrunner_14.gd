@@ -2931,6 +2931,32 @@ func _test_the_world_signs() -> void:
 		and int(pen.get("sign_id")) == 12 and (pen.get("delete_button") as Button).visible, sent)
 	pen.call("_input", esc)
 	check("Escape shuts the pen", not pen.visible)
+	# THE PEN, DRESSED (0.186.1): the owner, "upgrade the ui for me".
+	pen.call("open_sign", 1, "")
+	box.text = "Hello\nthere"
+	pen.call("_count")
+	var shown_words: String = (pen.get("preview_label") as Label).text
+	var calm: Color = (pen.get("count_label") as Label).get_theme_color("font_color")
+	box.text = "a".repeat(185)
+	pen.call("_count")
+	var near: Color = (pen.get("count_label") as Label).get_theme_color("font_color")
+	check("the pen, dressed: its name in the header, what players see as it is typed, the count amber near a limit",
+		(pen.get("title") as Label).text == "Sign 1" and shown_words == "Hello\nthere"
+		and calm == pen.SAY_NOTE and near == pen.AMBER, [(pen.get("title") as Label).text, shown_words])
+	check("  held by the screen's right edge, so it never runs off it",
+		is_equal_approx(pen.anchor_left, 1.0) and is_equal_approx(pen.offset_right, -pen.EDGE)
+		and pen.grow_horizontal == Control.GROW_DIRECTION_BEGIN)
+	box.text = "Ctrl Enter"
+	replies.append({"ok": true, "status": 200, "data": {"v": 11}})
+	var ctrl_enter := InputEventKey.new()
+	ctrl_enter.keycode = KEY_ENTER
+	ctrl_enter.ctrl_pressed = true
+	ctrl_enter.pressed = true
+	pen.call("_input", ctrl_enter)
+	await get_tree().process_frame
+	check("  Ctrl+Enter saves", sent.size() == 7 and sent[6] == ["PUT", "/api/world/signs/1", {"text": "Ctrl Enter"}], sent.back())
+	(pen.get("close_button") as Button).pressed.emit()
+	check("  and the × closes it", not pen.visible)
 	# ---- the World tab ----
 	var tab: VBoxContainer = WorldTabScript.new()
 	area.add_child(tab)
@@ -3265,3 +3291,102 @@ func _test_back_to_town_and_the_games_opened() -> void:
 	warrior.queue_free()
 	await get_tree().process_frame
 	print("  back to town and the games opened: done")
+
+
+func _test_more_power_and_a_table_without_a_freeze() -> void:
+	section("MORE POWER, THE PADDLE UNDER THE MOUSE, A TABLE WITHOUT A FREEZE (0.186.1): Lord's first games of Crownfall and the Beholder's Table")
+	const Run := preload("res://src/world/crownfall/crownfallrun.gd")
+	const Table := preload("res://src/world/pinball/pinballrun.gd")
+	var run: Node2D = Run.new()
+	run.set("running_by_clock", false)
+	add_child(run)
+	_cf_bare(run)
+	run.active = {}
+	run.call("_take", "wide")
+	var once: float = float(run.active.get("wide", 0.0))
+	run.call("_take", "wide")
+	var twice: float = float(run.active.get("wide", 0.0))
+	run.call("_take", "wide")
+	var thrice: float = float(run.active.get("wide", 0.0))
+	run.call("_take", "laser")
+	check("Lord: \"allow multiple powers simultaneously\" - one caught again ADDS its time, to twice its own, and others run beside it",
+		is_equal_approx(once, 13.0) and is_equal_approx(twice, 26.0) and is_equal_approx(thrice, 26.0)
+		and run.active.has("laser") and run.active.has("wide"), [once, twice, thrice, run.active.keys()])
+	check("  one falls every 15 bricks (it was 30), and each lasts half as long again (Wide 13 s, it was 9)",
+		Run.BONUS_EVERY == 15 and is_equal_approx(float(Run.BONUS["wide"]["secs"]), 13.0)
+		and is_equal_approx(float(Run.BONUS["magnet"]["secs"]), 18.0) and is_equal_approx(Run.STACK_MOST, 2.0))
+	# ---- the paddle ----
+	run.active = {}
+	run.balls = []
+	run.paddle_x = 400.0
+	run.target_x = 900.0
+	run.by_mouse = true
+	run.call("step", 1.0 / 60.0)
+	var under_mouse: float = float(run.paddle_x)
+	run.paddle_x = 400.0
+	run.by_mouse = false
+	run.call("step", 1.0 / 60.0)
+	var by_keys: float = float(run.paddle_x)
+	run.paddle_x = 400.0
+	run.by_mouse = true
+	run.heavy = 2.0
+	run.call("step", 1.0 / 60.0)
+	var heavy_mouse: float = float(run.paddle_x)
+	run.heavy = 0.0
+	check("Lord: \"the pad speed is slow while playing with mouse\" - with the mouse it is where the mouse is; keys keep their speed; heavy still slows it",
+		is_equal_approx(under_mouse, 900.0) and by_keys < 440.0 and heavy_mouse < 440.0, [under_mouse, by_keys, heavy_mouse])
+	var screen_src: String = _code_src("res://src/world/crownfall/crownfallscreen.gd")
+	check("  and the screen says when the mouse has it", screen_src.contains("run.set(\"by_mouse\", _by_mouse and absf(way) <= 0.0 and not _touching())"))
+	run.queue_free()
+	# ---- the table ----
+	var table: Node = Table.new()
+	table.set("headless", true)
+	check("the Beholder's Table, headless, takes no warm looks (nothing to draw)", int(table.call("warm_looks")) == 0)
+	table.free()
+	# The real one: built in a world of its own, as the screen makes it.
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	view.size = Vector2i(320, 180)
+	add_child(view)
+	var real: Node = Table.new()
+	real.set("seed_now", 7)
+	real.set("paused", true)
+	view.add_child(real)
+	await get_tree().process_frame
+	real.call("build_world_now")
+	var world3: Node3D = real.get("world") as Node3D
+	var before: Dictionary = {}
+	var hidden_parts: int = 0
+	for n in world3.find_children("*", "Node3D", true, false):
+		before[n] = (n as Node3D).visible
+		if not (n as Node3D).visible and not (n is Light3D or n is Camera3D):
+			hidden_parts += 1
+	var looks: int = int(real.call("warm_looks"))
+	var cam: Camera3D = real.get("cam3") as Camera3D
+	var heights: Array = []
+	var all_shown: bool = true
+	for i in looks:
+		real.call("warm_look", i)
+		heights.append(cam.position.z)
+		if i == 0:
+			for n in world3.find_children("*", "Node3D", true, false):
+				if not (n is Light3D or n is Camera3D) and not (n as Node3D).visible:
+					all_shown = false
+	real.call("warm_done")
+	var same: bool = true
+	for n in before:
+		if is_instance_valid(n) and (n as Node3D).visible != bool(before[n]) and not (n is Camera3D):
+			same = false
+	check("  the real table: %d looks up it, the camera climbing each one, every one of its %d hidden parts shown - and afterwards every part as it was" % [looks, hidden_parts],
+		looks == 13 and hidden_parts > 0 and all_shown and same and float(heights[0]) > float(heights[looks - 1]),
+		[looks, hidden_parts, all_shown, same, heights.slice(0, 3)])
+	view.queue_free()
+	var pin_src: String = _code_src("res://src/world/pinball/pinballscreen.gd")
+	var look_src: String = _func_body(_code_src("res://src/world/pinball/pinballrun.gd"), "func warm_look(")
+	var done_src: String = _func_body(_code_src("res://src/world/pinball/pinballrun.gd"), "func warm_done(")
+	check("Lord: \"it freezes for a bit after we launch the ball\" - behind the cover the camera looks up the whole table, every hidden part shown, then all put back and the camera on the ball",
+		pin_src.contains("for i in looks:\n\t\trun.call(\"warm_look\", i)") and pin_src.contains("run.call(\"warm_done\")")
+		and look_src.contains("world.find_children(\"*\", \"Node3D\", true, false)") and look_src.contains("n is Light3D or n is Camera3D")
+		and done_src.contains("(n as Node3D).visible = false") and done_src.contains("_follow(true)"))
+	await get_tree().process_frame
+	print("  more power and a table without a freeze: done")

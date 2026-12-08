@@ -501,6 +501,8 @@ func _process(delta: float) -> void:
 			run.set("target_x", float(run.get("paddle_x")))
 		elif _by_mouse and not _touching():
 			run.set("target_x", world_from_screen(mouse_at.call()).x)
+		# THE PADDLE UNDER THE MOUSE (crownfallrun.gd `by_mouse`, 0.186.1)
+		run.set("by_mouse", _by_mouse and absf(way) <= 0.0 and not _touching())
 	_fit_frame()
 	paint()
 

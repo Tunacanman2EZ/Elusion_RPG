@@ -442,6 +442,61 @@ func _ready() -> void:
 		_build_world()
 
 
+# A FIRST LAUNCH WITHOUT A FREEZE (0.186.1). Lord, playing it: "when we first
+# play it freezes for a bit after we launch the ball and before it enters
+# but after a few freezes it becomes smooth". Behind the loading cover the
+# table was drawn twice - from the plunger, its foot only - so the browser
+# readied the rest the first time each part came into view: up the lane,
+# each floor, each effect a freeze, once. Now the cover holds while the
+# camera looks up the whole table, WARM_STEP at a time from the foot of the
+# town to the top of the lair, pulled back (WARM_PULL), with every hidden
+# part of it shown (lights and cameras aside) - warm_looks(), warm_look()
+# a draw each, then warm_done() puts everything back as it was.
+const WARM_STEP := 300.0
+const WARM_PULL := 1.75
+var _warm_hidden: Array = []
+
+
+func warm_looks() -> int:
+	"""How many looks the warm pass takes (pinballscreen.gd draws each once):
+	none headless or before the table is built."""
+	if headless or cam3 == null or world == null:
+		return 0
+	return int(ceil(float(FLOORS[0]["yb"]) / WARM_STEP)) + 1
+
+
+func warm_look(i: int) -> void:
+	"""Look `i` of the warm pass: the camera WARM_STEP * i up the table, and
+	on the first, every hidden part of the table shown."""
+	if headless or cam3 == null or world == null:
+		return
+	if i == 0:
+		_warm_hidden.clear()
+		for n in world.find_children("*", "Node3D", true, false):
+			if n is Light3D or n is Camera3D:
+				continue
+			if not (n as Node3D).visible:
+				(n as Node3D).visible = true
+				_warm_hidden.append(n)
+	var y: float = maxf(float(FLOORS[0]["yb"]) - CAM_FOOT - WARM_STEP * float(i), 0.0)
+	var at: Vector3 = _w(Vector2(CX, y - 150.0), height_at(y))
+	cam3.position = at + Vector3(0, 6.6, 5.6) * WARM_PULL
+	cam3.look_at(at, Vector3.UP)
+
+
+func warm_done() -> void:
+	"""The warm pass over: everything it showed hidden again, the camera back
+	on the ball."""
+	for n in _warm_hidden:
+		if is_instance_valid(n):
+			(n as Node3D).visible = false
+	_warm_hidden.clear()
+	if headless or cam3 == null:
+		return
+	_follow(true)
+	_sync_world()
+
+
 func build_world_now() -> void:
 	"""The 3D table, built and placed as the first frame will show it."""
 	if headless:
