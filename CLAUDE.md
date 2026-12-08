@@ -16193,6 +16193,54 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Move things: the owner drags the world, and Save writes the scene (0.187.0)
+
+The owner: "i was wondering if i could have the power to move objects like
+houses signs chest or firepit in the game and being able to save after I
+move stuff instead of having to move in in godot just drag and drop with my
+mouse ... like the sims". GM panel > World > **Move things**
+(src/ui/owner/movetool.gd, a CanvasLayer at 70 added to the area).
+- **Only in a game run from Godot (F5)**: Save writes the area's .tscn
+  through res://, which an exported game cannot. `refusal()` says why not
+  (not the owner, not from Godot, nothing here); the World tab's two lines
+  beside the button say it too (MOVE_HINT). Its row is where the Events
+  line was; that line (TO_EVENTS) moved beside the heading - a row more made
+  the panel a pixel taller than allowed.
+- **What moves** (`things_in()`, `movable()`): the children of
+  ysortworld/props and ysortworld/interactables, and the server's signs
+  (signboard children with `sign_id`), which go to the server as they land
+  (PUT /api/world/signs/<id>, as the sign editor's Move here). Not levers or
+  arrival markers (gamedata.json keeps their spots) and not doors (a
+  `destination_scene`, `destination_scene_path` or `target_spawn_id`).
+- **Picking** (`thing_at()`): a drawn pixel (Sprite2D.is_pixel_opaque) beats
+  an empty corner of a rectangle; between two drawn, the one in front (higher
+  y); between two corners, the smaller. `rect_of()`: the sprites, else the
+  shapes, else 16 px around the spot.
+- **Dragging**: whole ground tiles from where it was picked up (`grid_of()`,
+  the area's ground tile set: 16 in town, 32 in the forge), Shift to the
+  pixel. Ctrl+Z undo, Esc or right-click mid-drag puts it back, Ctrl+S
+  saves, Esc otherwise is Done. A full-screen sheet takes every click, so
+  picking up never attacks (player.gd reads only clicks no window took).
+  Moved and unsaved: a green edge; the hovered or dragged thing: a gold box
+  with its name (and spot while dragged). Done with unsaved moves asks once,
+  then puts them back.
+- **Save** (`retext()`): finds each moved thing's [node] header by name AND
+  parent, rewrites its `position =` line or adds one after the Node and
+  CanvasItem properties (BEFORE_POSITION), keeps CRLF if the file has it,
+  writes numbers as Godot does. Nothing else changes. Then the game's cached
+  copy is read again (`ResourceLoader.load(..., CACHE_MODE_REPLACE)`, which
+  refreshes the PackedScene AreaRegistry holds, in place - 17 ms in the
+  sandbox), so coming back shows the new spots. **In Godot: Reload, and do
+  not save the open scene over it.** An area with a NavigationRegion2D (the
+  fields, the forge): the status line says to bake it again.
+- `_test_move_things()` (testrunner_14): the file edits line for line,
+  CRLF, numbers, what moves in the real town, picking, tiles and Shift, Esc,
+  Undo, Save into a user:// copy, a sign's PUT, Done twice, the forge's
+  32 px tile, and the World tab's row.
+- Sandbox lesson: a probe run with `--script` (a SceneTree) has no autoloads,
+  so a script naming Api fails to compile, and the probe then never quits -
+  run such probes as a scene in the project instead.
+
 ### A flag that starts the hero talking (0.186.2)
 
 The owner: "when we deleted the teleporter we got rid of dialog for

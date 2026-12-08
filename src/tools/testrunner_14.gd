@@ -3436,3 +3436,204 @@ func _test_the_talk_flag() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ControlsPanel.seen_path))
 	ControlsPanel.seen_path = was_seen
 	print("  the talk flag: done")
+
+
+func _test_move_things() -> void:
+	section("MOVE THINGS (0.187.0): the owner drags what stands in an area with the mouse, and Save writes the new spots into its scene file")
+	const MoveTool := preload("res://src/ui/owner/movetool.gd")
+	const Door := preload("res://src/world/leavetown.gd")
+
+	# ---- the file: only the moved lines change ----
+	var sample: String = "\n".join(PackedStringArray([
+		"[gd_scene format=3]", "",
+		"[node name=\"town\" type=\"Node2D\"]", "",
+		"[node name=\"tree\" type=\"Sprite2D\" parent=\"ysortworld/props\" unique_id=1]",
+		"position = Vector2(10, 20)", "texture = ExtResource(\"1\")", "",
+		"[node name=\"chest\" parent=\"ysortworld/props\" unique_id=2 instance=ExtResource(\"2\")]",
+		"modulate = Color(1, 1, 1, 1)", "z_index = 2", "script = ExtResource(\"3\")", "",
+		"[node name=\"tree\" type=\"Sprite2D\" parent=\"ysortworld/other\" unique_id=3]",
+		"position = Vector2(5, 5)", ""]))
+	var done: Dictionary = MoveTool.retext(sample, [
+		{"name": "tree", "parent": "ysortworld/props", "at": Vector2(42, 20)},
+		{"name": "chest", "parent": "ysortworld/props", "at": Vector2(10.5, -3)},
+		{"name": "ghost", "parent": "ysortworld/props", "at": Vector2(1, 1)}])
+	var before: PackedStringArray = sample.split("\n")
+	var after: PackedStringArray = str(done.get("text")).split("\n")
+	# The one line added taken out again, what is left matches line for line.
+	var without: PackedStringArray = after.duplicate()
+	without.remove_at(11)
+	var differ: Array = []
+	for i in mini(before.size(), without.size()):
+		if before[i] != without[i]:
+			differ.append(i)
+	check("a moved thing's position line is rewritten, found by its name AND parent - the other \"tree\" keeps its own",
+		after[5] == "position = Vector2(42, 20)" and after.has("position = Vector2(5, 5)"), after)
+	check("  one with no position line gets one where Godot writes it: after modulate and z_index, before its script",
+		after.size() == before.size() + 1 and after[10] == "z_index = 2" and after[11] == "position = Vector2(10.5, -3)"
+		and after[12] == "script = ExtResource(\"3\")", after.slice(8, 14))
+	check("  and nothing else in the file changes; a name not in it is said, not guessed",
+		differ == [5] and before.size() == without.size() and done.get("missing") == ["ghost"] and (done.get("saved") as Array).size() == 2, [differ, done.get("missing")])
+	var windows: String = MoveTool.retext(sample.replace("\n", "\r\n"), [
+		{"name": "tree", "parent": "ysortworld/props", "at": Vector2(42, 20)}]).get("text")
+	check("  a file with Windows line ends keeps them", windows.contains("position = Vector2(42, 20)\r\n")
+		and not windows.replace("\r\n", "").contains("\n"))
+	check("  numbers as Godot writes them", MoveTool.vector_text(Vector2(1680, 512.00003)) == "Vector2(1680, 512)"
+		and MoveTool.vector_text(Vector2(-0.5, 3)) == "Vector2(-0.5, 3)", MoveTool.vector_text(Vector2(1680, 512.00003)))
+
+	# ---- what moves: never what the server keeps the spot of, never a door ----
+	var lever := Node2D.new()
+	lever.name = "levergatesin"
+	var arrival := Node2D.new()
+	arrival.name = "ladderarrival"
+	var door: Area2D = Door.new()
+	door.name = "leavetown"
+	var bush := Sprite2D.new()
+	bush.name = "bush"
+	var plain := Node.new()
+	check("a lever, an arrival and a door to another area stay put; a bush moves",
+		not MoveTool.movable(lever) and not MoveTool.movable(arrival) and not MoveTool.movable(door)
+		and MoveTool.movable(bush) and not MoveTool.movable(plain))
+	for n in [lever, arrival, door, bush, plain]:
+		n.free()
+	var town: Node = (load("res://scene/elusion.tscn") as PackedScene).instantiate()
+	var names: Array = []
+	for thing in MoveTool.things_in(town):
+		names.append(str(thing.name))
+	check("  in the town: the houses, the chest, the firepit, the fishing spot, the tree, the sign - not the road out",
+		names.has("smithhouse") and names.has("shophouse") and names.has("bankchest") and names.has("firepit")
+		and names.has("fishingspot") and names.has("largetree") and names.has("sign") and not names.has("leavetown"), names)
+	check("  it opens for the owner in a game run from Godot, and says why not otherwise",
+		MoveTool.refusal(true, true, town) == "" and MoveTool.refusal(false, true, town).contains("owner")
+		and MoveTool.refusal(true, false, town).contains("from Godot (F5)")
+		and MoveTool.refusal(true, true, null).contains("Nothing here"))
+	town.free()
+
+	# ---- picking up, dragging, undo, save, Done ----
+	var area := Node2D.new()
+	area.name = "fakearea"
+	add_child(area)
+	var world := Node2D.new()
+	world.name = "ysortworld"
+	area.add_child(world)
+	var props := Node2D.new()
+	props.name = "props"
+	world.add_child(props)
+	var picture := Image.create(16, 32, false, Image.FORMAT_RGBA8)
+	picture.fill(Color.WHITE)
+	var tree := Sprite2D.new()
+	tree.name = "tree"
+	tree.texture = ImageTexture.create_from_image(picture)
+	tree.position = Vector2(10, 20)
+	props.add_child(tree)
+	var chest := Sprite2D.new()
+	chest.name = "chest"
+	chest.texture = tree.texture
+	chest.position = Vector2(12, 30)
+	props.add_child(chest)
+	var board := Node2D.new()
+	board.name = "signboard"
+	world.add_child(board)
+	var sign_node := Sprite2D.new()
+	sign_node.texture = tree.texture
+	sign_node.set_meta(&"sign_id", 7)
+	sign_node.position = Vector2(300, 300)
+	board.add_child(sign_node)
+	var kept_at: String = "user://_movetool_test_%d.tscn" % Time.get_ticks_usec()
+	var file := FileAccess.open(kept_at, FileAccess.WRITE)
+	file.store_string(sample.replace("ysortworld/other", "ysortworld/elsewhere"))
+	file.close()
+	var asked: Array = []
+	var tool: CanvasLayer = MoveTool.new()
+	tool.set("area", area)
+	tool.set("scene_path", kept_at)
+	tool.set("send", _move_tool_send.bind(asked))
+	area.add_child(tool)
+	await get_tree().process_frame
+	check("the tool: above the sign editor, a sheet over the screen that takes every click, and the bar's Save, Undo and Done",
+		tool.layer > 60 and (tool.get("sheet") as Control).mouse_filter == Control.MOUSE_FILTER_STOP
+		and tool.find_child("save", true, false) is Button and tool.find_child("undo", true, false) is Button
+		and tool.find_child("done", true, false) is Button)
+	var on_tree: Variant = tool.call("thing_at", Vector2(10, 12))
+	var on_both: Variant = tool.call("thing_at", Vector2(12, 26))
+	var on_nothing: Variant = tool.call("thing_at", Vector2(500, 500))
+	check("  the mouse on the tree picks the tree; where the chest stands in front of it, the chest; on grass, nothing",
+		on_tree == tree and on_both == chest and on_nothing == null, [on_tree, on_both, on_nothing])
+	tool.call("pick", tree, Vector2(10, 20))
+	tool.call("drag_to", Vector2(47, 25), false)
+	var by_tiles: Vector2 = tree.position
+	tool.call("drag_to", Vector2(47, 25), true)
+	var by_pixels: Vector2 = tree.position
+	tool.call("drag_to", Vector2(42, 20), false)
+	tool.call("drop")
+	check("  dragged, it moves a whole tile at a time (37 px is 2 tiles, 5 is none); with Shift, to the pixel",
+		by_tiles == Vector2(42, 20) and by_pixels == Vector2(47, 25) and tree.position == Vector2(42, 20), [by_tiles, by_pixels])
+	tool.call("pick", chest, Vector2(12, 30))
+	tool.call("drag_to", Vector2(80, 80), false)
+	tool.call("put_back")
+	var moved_now: Array = tool.call("moved")
+	check("  Esc mid-drag puts it back where it was picked up; the bar counts what moved",
+		chest.position == Vector2(12, 30) and moved_now == [tree] and (tool.get("undo") as Array).size() == 1
+		and str((tool.find_child("count", true, false) as Label).text) == "1 moved, not saved", moved_now)
+	tool.call("take_back")
+	check("  Undo puts the last move back", tree.position == Vector2(10, 20) and (tool.call("moved") as Array).is_empty())
+	tool.call("pick", tree, Vector2(10, 20))
+	tool.call("drag_to", Vector2(42, 20), false)
+	tool.call("drop")
+	var wrote: bool = tool.call("save")
+	var saved_text: String = FileAccess.get_file_as_string(kept_at)
+	check("  Save writes the moved spot into the scene file, and the bar then says all is saved",
+		wrote and saved_text.contains("unique_id=1]\nposition = Vector2(42, 20)\n") and saved_text.contains("position = Vector2(5, 5)")
+		and (tool.call("moved") as Array).is_empty() and str((tool.find_child("count", true, false) as Label).text) == "All saved"
+		and str((tool.find_child("status", true, false) as Label).text).contains("press Reload"),
+		(tool.find_child("status", true, false) as Label).text)
+	tool.call("pick", sign_node, Vector2(300, 300))
+	tool.call("drag_to", Vector2(332, 316), false)
+	tool.call("drop")
+	await get_tree().process_frame
+	check("  a server sign goes to the server as it lands, and is not counted as a move to save",
+		asked.size() == 1 and str(asked[0][0]) == "/api/world/signs/7" and is_equal_approx(float(asked[0][1].get("x")), 332.0)
+		and is_equal_approx(float(asked[0][1].get("y")), 316.0) and (tool.call("moved") as Array).is_empty(), asked)
+	tool.call("pick", chest, Vector2(12, 30))
+	tool.call("drag_to", Vector2(44, 30), false)
+	tool.call("drop")
+	tool.call("done")
+	var still_open: bool = not tool.is_queued_for_deletion()
+	tool.call("done")
+	check("  Done with a move not saved asks first; pressed again it puts it back and closes",
+		still_open and chest.position == Vector2(12, 30) and tool.is_queued_for_deletion())
+	var ground := TileMapLayer.new()
+	ground.name = "ground"
+	ground.tile_set = TileSet.new()
+	ground.tile_set.tile_size = Vector2i(32, 32)
+	area.add_child(ground)
+	check("  a tile is the area's own ground tile (the forge's are 32)", MoveTool.grid_of(area) == 32.0
+		and MoveTool.grid_of(null) == 16.0)
+	area.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(kept_at))
+
+	# ---- the GM panel's World tab ----
+	var tab := WorldTab.new()
+	add_child(tab)
+	var button: Button = tab.find_child("movethings", true, false) as Button
+	var was_owner: bool = Api.is_owner
+	Api.is_owner = true
+	tab.in_editor = false
+	var refused: Variant = tab.move_things()
+	var said_editor: String = str((tab.find_child("say", true, false) as Label).text)
+	Api.is_owner = was_owner
+	var hint: Label = tab.find_child("movehint", true, false) as Label
+	check("World tab: Move things with two lines saying what it does; out of Godot it says to run the game from Godot instead",
+		button != null and hint != null and button.get_parent() == hint.get_parent() and hint.text.contains("houses, signs, trees")
+		and refused == null and said_editor.contains("from Godot (F5)"), said_editor)
+	check("  where stirring by hand went is still said, beside the heading",
+		(tab.find_child("toevents", true, false) as Label).text == WorldTab.TO_EVENTS
+		and (tab.find_child("toevents", true, false) as Label).get_parent().name == "head")
+	tab.queue_free()
+	await get_tree().process_frame
+	print("  move things: done")
+
+
+func _move_tool_send(path: String, body: Dictionary, asked: Array) -> Dictionary:
+	"""_test_move_things(): the server, taking a sign's move."""
+	asked.append([path, body])
+	return {"ok": true, "status": 200, "data": {}}

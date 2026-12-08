@@ -1950,8 +1950,17 @@ func _test_a_hero_speaks_on_arriving() -> void:
 	var second: Node2D = talk.get("bubble")
 	check("  his next line waits for the last bubble to go, then is said over him",
 		waiting and second != null and second != first and second.get_parent() == hero and second.get("lines") == [town[1][1]])
-	check("  a part each time: with its one part said, arriving again says nothing; a hero with no lines here says nothing",
-		Talk.arrival(area, "warrior") == null and Talk.arrival(area, "nobody") == null)
+	# HOWEVER MANY PARTS HE HAS (0.187.0): the owner wrote the warrior a
+	# second part in 0.186.2, so this reads the file rather than assuming one.
+	var parts: int = Talk.read_parts(FileAccess.get_file_as_string(Talk.script_path("arrive_elusion", "warrior"))).size()
+	var again: Node = Talk.arrival(area, "warrior")
+	var next_part: bool = again == null if parts <= 1 else (again != null and int(again.get("part")) == 1)
+	if again != null:
+		again.free()
+	for i in parts:
+		Bubble.note_said(key)
+	check("  a part each time: arriving again says his next part, and nothing once every part is said; a hero with no lines here says nothing",
+		next_part and Talk.arrival(area, "warrior") == null and Talk.arrival(area, "nobody") == null, parts)
 	# ---- after a death -----------------------------------------------------------
 	Talk.note_death()
 	var back: bool = Talk.came_back_from_death()

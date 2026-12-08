@@ -36,13 +36,24 @@
 # it passes over a land where a new player is learning. The tab says it.
 # "Lands" opens the Lands window (landreport.gd): every land's numbers and
 # when players are on.
+#
+# MOVE THINGS (0.187.0): the owner drags what stands in the area and saves
+# it into the scene file (movetool.gd) - only in a game run from Godot. Its
+# button and two lines saying what it does sit where the Events line was,
+# and that line moved up beside the heading: a row more made the panel a
+# pixel taller than the screen allows.
 extends VBoxContainer
 class_name WorldTab
+
+const MoveTool := preload("res://src/ui/owner/movetool.gd")
 
 
 const PATH := "/api/server/world"
 # Where stirring a land by hand went (STIRRING BY HAND IS THE EVENTS TAB'S).
 const TO_EVENTS := "Stir a land by hand: Events tab."
+# What Move things does, beside its button (0.187.0).
+const MOVE_HINT := "Drag houses, signs, trees into place.\nOnly when run from Godot (F5)."
+const QUIET := Color(0.55, 0.51, 0.45)
 const SAY_GOOD := Color(0.55, 0.86, 0.6)
 const SAY_BAD := Color(0.95, 0.55, 0.5)
 const SAY_NOTE := Color(0.84, 0.8, 0.72)
@@ -77,6 +88,12 @@ var send: Callable = Callable(Api, "post")
 var report: Callable = Callable()
 # THE WORLD'S SIGNS (0.186.0): New sign.
 var place_sign_button: Button = null
+# MOVE THINGS (0.187.0).
+var move_button: Button = null
+# Closes the GM panel, set by the panel, so the world can be seen.
+var close_panel: Callable = Callable()
+# A game run from Godot, the one place Save can write the scene. A seam.
+var in_editor: bool = OS.has_feature("editor")
 # Opens the Lands window, set by the panel (through the HUD); false out of
 # the game.
 var open_lands: Callable = Callable()
@@ -92,6 +109,7 @@ var save_button: Button
 var refresh_button: Button
 var lands_button: Button
 var to_events_label: Label
+var move_hint_label: Label
 var lands_label: Label
 var recent_label: Label
 var say_label: Label
@@ -109,7 +127,20 @@ func _init() -> void:
 func _build() -> void:
 	# NARROW AND SHORT: the GM panel is 370 wide and holds its tallest tab at
 	# its drawn size (the suite measures it), so this tab is laid out to fit.
-	add_child(EventsTab.heading("THE STIRRING LANDS"))
+	# The heading, and where stirring by hand went on its right: the line
+	# below the buttons is Move things' own (0.187.0).
+	var head := HBoxContainer.new()
+	head.name = "head"
+	add_child(head)
+	var heading: Label = EventsTab.heading("THE STIRRING LANDS")
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(heading)
+	to_events_label = _label(TO_EVENTS, QUIET, false)
+	to_events_label.name = "toevents"
+	to_events_label.tooltip_text = "Events tab, \"A land stirs\": now or later, for 1 to 72 hours, with a dry run and a report."
+	to_events_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	to_events_label.add_theme_font_size_override("font_size", 11)
+	head.add_child(to_events_label)
 	status_label = _label("The stirring lands: not read yet.", HEAD)
 	status_label.name = "status"
 	add_child(status_label)
@@ -188,11 +219,22 @@ func _build() -> void:
 	place_sign_button.pressed.connect(place_sign)
 	buttons.add_child(place_sign_button)
 
-	to_events_label = _label(TO_EVENTS, SAY_NOTE, false)
-	to_events_label.name = "toevents"
-	to_events_label.tooltip_text = "Events tab, \"A land stirs\": now or later, for 1 to 72 hours, with a dry run and a report."
-	to_events_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(to_events_label)
+	var foot := HBoxContainer.new()
+	foot.name = "foot"
+	foot.add_theme_constant_override("separation", 6)
+	add_child(foot)
+	move_hint_label = _label(MOVE_HINT, SAY_NOTE, false)
+	move_hint_label.name = "movehint"
+	move_hint_label.add_theme_font_size_override("font_size", 12)
+	move_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	move_hint_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foot.add_child(move_hint_label)
+	move_button = _button("Move things",
+		"Drag what stands here - houses, signs, chests, trees - with the mouse, and Save it into the scene. Only in a game run from Godot (F5).")
+	move_button.name = "movethings"
+	move_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	move_button.pressed.connect(move_things)
+	foot.add_child(move_button)
 
 	lands_label = _label("", SAY_NOTE)
 	lands_label.name = "lands"
@@ -219,6 +261,25 @@ func place_sign() -> void:
 		return
 	board.call(&"start_new", me.global_position)
 	_say_here("A new sign where you stand: type its words and Save.", SAY_NOTE)
+
+
+func move_things() -> Node:
+	"""The World tab's Move things: the move tool over the area the owner
+	stands in, and the panel out of the way. Null, and why on the tab, when
+	it cannot open here."""
+	var area: Node = get_tree().current_scene
+	var why: String = MoveTool.refusal(Api.is_owner, in_editor, area)
+	if why != "":
+		_say_here(why, SAY_BAD)
+		return null
+	var tool: Node = get_tree().get_first_node_in_group(MoveTool.GROUP)
+	if tool == null or tool.is_queued_for_deletion():
+		tool = MoveTool.new()
+		tool.set("area", area)
+		area.add_child(tool)
+	if close_panel.is_valid():
+		close_panel.call()
+	return tool
 
 
 func _label(text: String, colour: Color, wraps: bool = true) -> Label:
