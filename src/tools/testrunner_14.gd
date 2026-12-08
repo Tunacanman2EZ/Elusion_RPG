@@ -3390,3 +3390,49 @@ func _test_more_power_and_a_table_without_a_freeze() -> void:
 		and done_src.contains("(n as Node3D).visible = false") and done_src.contains("_follow(true)"))
 	await get_tree().process_frame
 	print("  more power and a table without a freeze: done")
+
+
+func _test_the_talk_flag() -> void:
+	section("A FLAG THAT STARTS THE HERO TALKING (0.186.1): at the road's end into the town square, the next part of the town's arrival lines")
+	const Flag := preload("res://src/world/talkflag.gd")
+	const TalkScript := preload("res://src/shared/talk.gd")
+	const Said := preload("res://src/shared/speechbubble.gd")
+	var town_src: String = FileAccess.get_file_as_string("res://scene/elusion.tscn")
+	check("the owner: \"this should be the flag for it to start this spot\" - a box in the town scene where the road meets the square, felt by the player's layer",
+		town_src.contains("[node name=\"talkflag\" type=\"Area2D\" parent=\".\"") and town_src.contains("position = Vector2(532, 943)")
+		and town_src.contains("path=\"res://src/world/talkflag.gd\"") and town_src.contains("collision_mask = 4\nmonitorable = false"))
+	var was_seen: String = ControlsPanel.seen_path
+	ControlsPanel.seen_path = "user://_talkflag_test_%d.cfg" % Time.get_ticks_usec()
+	var key: String = TalkScript.seen_key("arrive_elusion")
+	var area := Node2D.new()
+	area.scene_file_path = "res://scene/elusion.tscn"
+	add_child(area)
+	var flag: Area2D = Flag.new()
+	area.add_child(flag)
+	var stranger := Node2D.new()
+	area.add_child(stranger)
+	flag.call("_on_body_entered", stranger)
+	var none_for_strangers: bool = not bool(flag.get("spent"))
+	# The spawn's own talk still going: the flag waits for another time.
+	var going: Node = TalkScript.new()
+	going.set("waiting_scene", "x")
+	going.set("wait_left", 100.0)
+	area.add_child(going)
+	var while_going: Variant = flag.call("start_talk", "mage")
+	var still_unspent: bool = not bool(flag.get("spent"))
+	going.free()
+	# The spawn said the mage's first part: the flag says the next.
+	Said.note_said(key)
+	var talk: Node = flag.call("start_talk", "mage")
+	var again: Variant = flag.call("start_talk", "mage")
+	check("  walked onto, it starts the NEXT part (the spawn said the first) - not for anyone but the player, not over a talk already going, once a visit",
+		none_for_strangers and while_going == null and still_unspent and talk != null and int(talk.get("part")) == 1
+		and str(talk.get("waiting_scene")) == "arrive_elusion" and is_equal_approx(float(talk.get("wait_left")), Flag.FLAG_DELAY)
+		and again == null and bool(flag.get("spent")), [none_for_strangers, while_going, still_unspent, talk.get("part") if talk != null else null])
+	var lines: Array = TalkScript.lines_for("arrive_elusion", "mage", 1)
+	check("  and the mage's second part is the one written for it", not lines.is_empty() and str(lines[0]).contains("learn new magic"), lines)
+	area.queue_free()
+	await get_tree().process_frame
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ControlsPanel.seen_path))
+	ControlsPanel.seen_path = was_seen
+	print("  the talk flag: done")

@@ -2,5 +2,8 @@
 # Each line is "speaker: words". hero is whoever is playing.
 # Lines starting with # are notes and are never said.
 hero: This is not the crypt... Where am I? How did I get here? My head is screaming.
-hero: I think I have been here before.
+hero: I think I have been here before I can not remember egh...
 hero: My entire body hurts... like I was slashed into pieces?
+---
+hero: I guess I will have to earn a living.
+hero: I can smell food but my pockets are empty; gear is gone.

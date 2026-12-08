@@ -16193,6 +16193,28 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### A flag that starts the hero talking (0.186.2)
+
+The owner: "when we deleted the teleporter we got rid of dialog for
+characters i want those dialog to pop up soon as the enter town", with a
+picture of the road's end where it meets the town square - "this should be
+the flag for it to start this spot" - and "so we have dialog at the spawn
+and right there". The town's arrival lines (data/story/arrive_elusion/,
+parts between ---) were said 1.2 s after the town loaded, in the tutorial
+room now, and signing in says only the first part ever.
+- **talkflag** (elusion.tscn, an Area2D at 532, 943 with a 40 x 80 box
+  across the road's end; mask 4, the player's layer; src/world/talkflag.gd):
+  walked onto by the player, it starts the NEXT part of the area's arrival
+  scene (`scene` to name another) FLAG_DELAY (0.3 s) after - the spawn still
+  says its part as before. Spent once a visit; a talk already going leaves
+  it unspent for the next time. **Move or size it in the editor.**
+- Written now: the mage's, tank's and healer's second parts. The warrior has
+  one part only, so says nothing at the flag until a --- part is added to
+  data/story/arrive_elusion/warrior.txt.
+- `_test_the_talk_flag()` (testrunner_14). A lesson from it: speechbubble.gd
+  has no class_name - a test naming `Bubble` failed to compile, and a suite
+  whose runner cannot compile never quits (it looked like a hang).
+
 ### More power in Crownfall, the paddle under the mouse, a table without a freeze (the same 0.186.1)
 
 Lord (a co-owner), after his first games: "For brick breaker u should try to

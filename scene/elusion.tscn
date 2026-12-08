@@ -35,6 +35,7 @@
 [ext_resource type="PackedScene" path="res://scene/enemy/earthslime.tscn" id="34_xyqp5"]
 [ext_resource type="PackedScene" uid="uid://0hm7kmeywc1l" path="res://scene/walls/smithhouse.tscn" id="35_smithhouse"]
 [ext_resource type="PackedScene" uid="uid://b7mqtx4vhjs2e" path="res://scene/world/enemyrespawner.tscn" id="36_respawner"]
+[ext_resource type="Script" uid="uid://rjuvc27w7ncn" path="res://src/world/talkflag.gd" id="37_talkflag"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_onj5f"]
 texture = ExtResource("5_akpem")
@@ -818,6 +819,9 @@ sources/7 = SubResource("TileSetAtlasSource_rytni")
 sources/13 = SubResource("TileSetAtlasSource_1qwtw")
 sources/15 = SubResource("TileSetAtlasSource_urc6g")
 
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_talkflag"]
+size = Vector2(40, 80)
+
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_tfn2f"]
 size = Vector2(40, 37.999985)
 
@@ -1024,6 +1028,16 @@ position = Vector2(1691, 800)
 
 [node name="enemyrespawner" parent="." unique_id=1806330418 instance=ExtResource("36_respawner")]
 respawn_seconds = 15.0
+
+[node name="talkflag" type="Area2D" parent="." unique_id=116425280]
+position = Vector2(532, 943)
+collision_layer = 0
+collision_mask = 4
+monitorable = false
+script = ExtResource("37_talkflag")
+
+[node name="collisionshape2d" type="CollisionShape2D" parent="talkflag" unique_id=444085807]
+shape = SubResource("RectangleShape2D_talkflag")
 
 [connection signal="body_entered" from="ysortworld/interactables/leavetown" to="ysortworld/interactables/leavetown" method="_on_body_entered"]
 [connection signal="body_exited" from="ysortworld/interactables/leavetown" to="ysortworld/interactables/leavetown" method="_on_body_exited"]
