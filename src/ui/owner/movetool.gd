@@ -427,9 +427,9 @@ func save() -> bool:
 	for thing in list:
 		moves.append({"name": str(thing.name), "parent": str(area.get_path_to(thing.get_parent())),
 			"at": thing.position, "thing": thing})
-	var done: Dictionary = retext(text, moves)
-	var saved: Array = done.get("saved", [])
-	var missing: Array = done.get("missing", [])
+	var written: Dictionary = retext(text, moves)
+	var saved: Array = written.get("saved", [])
+	var missing: Array = written.get("missing", [])
 	if saved.is_empty():
 		_say("None of them is in %s - move them in Godot." % scene_path.get_file(), SAY_BAD)
 		return false
@@ -437,7 +437,7 @@ func save() -> bool:
 	if file == null:
 		_say("Could not write %s (error %d)." % [scene_path.get_file(), FileAccess.get_open_error()], SAY_BAD)
 		return false
-	file.store_string(str(done.get("text", "")))
+	file.store_string(str(written.get("text", "")))
 	file.close()
 	for move in saved:
 		var thing: Variant = (move as Dictionary).get("thing")

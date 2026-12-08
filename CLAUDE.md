@@ -16193,6 +16193,17 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Move things' Save, without a warning (0.187.2)
+
+The owner's Errors tab, running from Godot: "GDScript::reload: The local
+variable "done" is shadowing an already-declared function at line 530".
+movetool.gd's save() kept retext()'s answer in a local called `done`, the
+name of the Done button's function; it is `written` now. Only a warning -
+nothing behaved wrongly - but the editor shows it on every run. The headless
+suite never sees GDScript warnings (they go to the editor's debugger), and
+`--check-only` cannot compile a script that names an autoload, so a name a
+script already uses is worth a second look by hand.
+
 ### The fire in the furnace, smoke from the chimney (0.187.1)
 
 The owner: "i want to put my fire pit inside of the furnace and add smoke
