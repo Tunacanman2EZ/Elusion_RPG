@@ -16193,6 +16193,29 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Time played, and the day the account was made (0.189.0)
+
+The owner: "what if players want to know when they created their acc how long
+they have been playing also". The server counts it (API playtime/, GET
+/api/account/time: created_at, played, heroes by slot, now) from the
+heartbeat the HUD already sends every 15 s with the slot played - so it is the
+same on every device, and nobody can talk it into more. Nothing before this
+version could be counted; the account's day is exact for everyone.
+- **Stats window** (statsscreen.gd): a TIME box under the two columns -
+  "Account made Oct 2, 2026, 66 days ago" and "Played 46 h 10 m  -  this hero
+  3 h 5 m" (`made_words()`, `played_words()`). Asked each time it opens
+  (`refresh_time()`, seam `fetch_time`); out of reach, it says so. The window
+  is 44 px taller.
+- **Hero select** (characterselect.gd): under each hero's level, "3 h 5 m
+  played" (`read_play_time()`, `show_play_times()`, seam `fetch_time`). An
+  empty slot or a hero not played yet keeps a blank line (" ") so every
+  card's header is the same height.
+- `LocalTime.span(seconds)`: "under a minute", "40 m", "3 h 5 m", "3 h";
+  hours past a day stay hours.
+- `_test_time_played_shows()` (testrunner_14). Server: test_playtime.py.
+- **Server first**: the game asks a route the old server does not have
+  (it would only show "could not be reached" - nothing breaks).
+
 ### Props added and taken away: Copy, Delete and the props box (0.188.0)
 
 The owner: "having the power to add props to any scene would benefit me a

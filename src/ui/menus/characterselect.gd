@@ -72,6 +72,7 @@ func _ready() -> void:
 	_build_slot_extras()
 	_dress_cards()
 	update_slot_labels()
+	read_play_time()
 
 
 # =============================================================================
@@ -107,6 +108,31 @@ func update_slot_labels() -> void:
 		if i < delete_buttons.size() and delete_buttons[i] != null:
 			delete_buttons[i].visible = is_valid
 			delete_buttons[i].disabled = not is_valid
+	show_play_times()
+
+
+func read_play_time() -> void:
+	"""How long each hero has been played, from the server."""
+	var asking: Callable = fetch_time if fetch_time.is_valid() else Callable(Api, "get_json")
+	var res: Dictionary = await asking.call(TIME_PATH)
+	if not is_inside_tree():
+		return
+	var body: Variant = res.get("data", {})
+	if res.get("ok", false) and body is Dictionary and (body as Dictionary).get("heroes") is Dictionary:
+		play_times = (body as Dictionary).get("heroes")
+		show_play_times()
+
+
+func show_play_times() -> void:
+	"""Each hero's line: its time played, or nothing for an empty slot or a
+	hero not played yet."""
+	for i in played_lines.size():
+		var line: Label = played_lines[i] as Label
+		if line == null:
+			continue
+		var seconds: int = int(play_times.get(str(i), 0))
+		var here: bool = i < CharacterData.character_slots.size() and _is_slot_valid(CharacterData.character_slots[i])
+		line.text = "%s played" % LocalTime.span(seconds) if here and seconds > 0 else " "
 
 
 static func slot_text(slot: Dictionary, slot_class: String) -> String:
@@ -451,6 +477,17 @@ const DELETE_COLOUR := Color(1, 0.55, 0.45)
 
 var class_lines: Array = []
 var delete_buttons: Array = []
+# TIME PLAYED (0.189.0): under each hero's level, how long that hero has been
+# played - GET /api/account/time, the server's count from the heartbeat. A
+# hero not played yet (or a server that cannot be asked) shows nothing - a
+# blank line, so every card's header is the same height.
+const TIME_PATH := "/api/account/time"
+const PLAYED_COLOUR := Color(0.68, 0.64, 0.56)
+var played_lines: Array = []
+# The last answer's seconds by slot ("0".."3"), shown again when a slot changes.
+var play_times: Dictionary = {}
+# THE SUITE'S SEAM: (path) -> an Api-shaped answer. Unset, the Api.
+var fetch_time: Callable = Callable()
 var confirm_box: ColorRect = null
 var confirm_title: Label = null
 var confirm_body: Label = null
@@ -749,6 +786,17 @@ func _dress_cards() -> void:
 		_move_into(level, words)
 		level.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		level.add_theme_color_override("font_color", LEVEL_COLOUR)
+		var played := Label.new()
+		played.name = "played"
+		played.add_theme_font_size_override("font_size", 12)
+		played.add_theme_color_override("font_color", PLAYED_COLOUR)
+		# A space, not nothing, while there is nothing to say: the line keeps
+		# its height, so every card's header stays the same height.
+		played.text = " "
+		words.add_child(played)
+		while played_lines.size() < i:
+			played_lines.append(null)
+		played_lines.append(played)
 		if i < class_lines.size() and class_lines[i] != null:
 			(class_lines[i] as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		LoginScript._dress(selects[i], SELECT_TINT)

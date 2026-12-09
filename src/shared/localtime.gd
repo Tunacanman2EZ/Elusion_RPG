@@ -85,6 +85,20 @@ static func ago(at: int, now: int) -> String:
 	return "1 day ago" if days == 1 else "%d days ago" % days
 
 
+static func span(seconds: int) -> String:
+	"""A stretch of time played, in words: "under a minute", "40 m", "12 h 40 m",
+	"3 h" (0.189.0, the Stats window and hero select). Hours past a day stay
+	hours - "126 h" - as game clocks count them."""
+	if seconds < 60:
+		return "under a minute"
+	var minutes: int = int(seconds / 60.0)
+	if minutes < 60:
+		return "%d m" % minutes
+	var hours: int = int(minutes / 60.0)
+	minutes -= hours * 60
+	return "%d h" % hours if minutes == 0 else "%d h %d m" % [hours, minutes]
+
+
 static func bias_minutes() -> int:
 	"""The system's offset from UTC now, in minutes east (Denver in summer is
 	-360). Re-read once a minute, so a change of clocks during play lands."""

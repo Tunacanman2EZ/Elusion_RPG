@@ -3873,3 +3873,77 @@ func _test_props_added_and_taken_away() -> void:
 	await get_tree().process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(kept_at))
 	print("  props added and taken away: done")
+
+
+func _test_time_played_shows() -> void:
+	section("TIME PLAYED (0.189.0): the day the account was made and how long it has played, on the Stats window and under each hero")
+	const Stats := preload("res://src/ui/statsscreen.gd")
+	check("a stretch of time in words: under a minute, minutes, hours and minutes, whole hours, hours past a day",
+		LocalTime.span(30) == "under a minute" and LocalTime.span(2400) == "40 m" and LocalTime.span(11100) == "3 h 5 m"
+		and LocalTime.span(10800) == "3 h" and LocalTime.span(166200) == "46 h 10 m",
+		[LocalTime.span(30), LocalTime.span(2400), LocalTime.span(11100), LocalTime.span(10800), LocalTime.span(166200)])
+	var made: int = 1791000000
+	var long_ago: String = Stats.made_words(made, made + 66 * 86400 + 5)
+	check("  the account's day: its date, and how many days ago - today, yesterday, or a number",
+		long_ago == "Account made %s, 66 days ago" % LocalTime.date(made)
+		and Stats.made_words(made, made + 100).ends_with(", today")
+		and Stats.made_words(made, made + 86400 + 1).ends_with(", yesterday") and Stats.made_words(0, made) == "", long_ago)
+	check("  and the time played, the account's and this hero's",
+		Stats.played_words(166200, 11100) == "Played 46 h 10 m  -  this hero 3 h 5 m")
+
+	# ---- the Stats window ----
+	var was_slot: int = CharacterData.active_character_index
+	CharacterData.active_character_index = 0
+	var asked: Array = []
+	var screen: Control = (load("res://scene/ui/statsscreen.tscn") as PackedScene).instantiate()
+	screen.set("fetch_time", _time_answer.bind(asked, true))
+	add_child(screen)
+	screen.visible = true
+	for i in 3:
+		await get_tree().process_frame
+	var made_line: Label = screen.find_child("timemade", true, false) as Label
+	var played_line: Label = screen.find_child("timeplayed", true, false) as Label
+	check("the Stats window asks GET /api/account/time when it opens, and shows the day and the time played",
+		asked.has("/api/account/time") and made_line != null and made_line.text.begins_with("Account made ")
+		and made_line.text.ends_with(", 66 days ago") and played_line.text == "Played 46 h 10 m  -  this hero 3 h 5 m",
+		[asked, made_line.text if made_line else null, played_line.text if played_line else null])
+	var times_asked: int = asked.size()
+	screen.set("fetch_time", _time_answer.bind(asked, false))
+	screen.visible = false
+	screen.visible = true
+	for i in 3:
+		await get_tree().process_frame
+	check("  asked again each time it opens; a server out of reach is said, not left blank",
+		asked.size() == times_asked + 1 and made_line.text.contains("could not be reached") and played_line.text == "",
+		made_line.text)
+	screen.queue_free()
+	CharacterData.active_character_index = was_slot
+
+	# ---- hero select ----
+	var was_slots: Array = CharacterData.character_slots.duplicate(true)
+	CharacterData.character_slots = [{"character": "warrior", "level": 14}, null, {"character": "tank", "level": 2}, null]
+	var pick: Control = (load("res://scene/ui/menus/characterselect.tscn") as PackedScene).instantiate()
+	pick.set("fetch_time", _time_answer.bind([], true))
+	add_child(pick)
+	for i in 3:
+		await get_tree().process_frame
+	var texts: Array = []
+	var shown: bool = true
+	for line in pick.get("played_lines"):
+		texts.append((line as Label).text if line != null else null)
+		shown = shown and line != null and (line as Label).visible
+	check("hero select: under each hero's level its own time played; an empty slot or a hero not played yet keeps a blank line of the same height",
+		texts == ["3 h 5 m played", " ", " ", " "] and shown, texts)
+	pick.queue_free()
+	await get_tree().process_frame
+	CharacterData.character_slots = was_slots
+	print("  time played: done")
+
+
+func _time_answer(path: String, asked: Array, ok: bool) -> Dictionary:
+	"""_test_time_played_shows(): the server, answering GET /api/account/time."""
+	asked.append(path)
+	if not ok:
+		return {"ok": false, "status": 0, "data": {}}
+	return {"ok": true, "status": 200, "data": {"created_at": 1791000000, "played": 166200,
+		"heroes": {"0": 11100, "1": 2400}, "now": 1791000000 + 66 * 86400 + 5}}

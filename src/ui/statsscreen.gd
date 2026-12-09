@@ -96,6 +96,19 @@ var current_player: Node = null
 # stops responding.
 var _window: PanelWindow
 
+# TIME (0.189.0): when the account was made and how long it has played, on a
+# row under the two columns. The owner: "what if players want to know when
+# they created their acc how long they have been playing also". Asked of the
+# server (GET /api/account/time, playtime/ in the API) each time the window
+# opens: the server counts the time from the game's heartbeat, so it is the
+# same on every device and nobody can talk it into more.
+const TIME_PATH := "/api/account/time"
+# THE SUITE'S SEAM: (path) -> an Api-shaped answer. Unset, the Api.
+var fetch_time: Callable = Callable()
+var time_made_label: Label = null
+var time_played_label: Label = null
+var _asking_time: bool = false
+
 
 func _ready() -> void:
 	# "charstats", NOT "stats": a rectangle saved for the old narrow window
@@ -105,6 +118,10 @@ func _ready() -> void:
 	# size the window grows to hold it all, and scrolls only past the screen.
 	_window.keep_scroll_fitted(get_node_or_null("mainpanel/margincontainer/vboxcontainer/statsccroll") as ScrollContainer)
 	_wire_close_button()
+	_build_time_row()
+	visibility_changed.connect(_on_visibility_changed)
+	if is_visible_in_tree():
+		refresh_time()
 
 
 # =============================================================================
@@ -116,6 +133,97 @@ func _wire_close_button() -> void:
 		return
 	if not close_button.pressed.is_connected(_on_close_button_pressed):
 		close_button.pressed.connect(_on_close_button_pressed)
+
+
+# =============================================================================
+# TIME
+# =============================================================================
+
+func _build_time_row() -> void:
+	"""A box like the columns' under them: TIME, the day the account was made,
+	and the time played, on one line."""
+	var column: Control = find_child("leftcolumn", true, false) as Control
+	var under: Control = get_node_or_null("mainpanel/margincontainer/vboxcontainer") as Control
+	if under == null or time_made_label != null:
+		return
+	var box := PanelContainer.new()
+	box.name = "timebox"
+	box.theme_type_variation = column.theme_type_variation if column != null else &"PanelSub"
+	under.add_child(box)
+	var margin := MarginContainer.new()
+	for side in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 10)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	box.add_child(margin)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	margin.add_child(row)
+	var heading := Label.new()
+	heading.text = "TIME"
+	heading.add_theme_color_override("font_color", Color(0.95, 0.85, 0.6, 1))
+	heading.add_theme_font_size_override("font_size", 12)
+	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(heading)
+	time_made_label = _time_words(row, "timemade")
+	time_made_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	time_played_label = _time_words(row, "timeplayed")
+	time_played_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	time_made_label.text = "..."
+
+
+func _time_words(row: HBoxContainer, called: String) -> Label:
+	var label := Label.new()
+	label.name = called
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", Color(0.86, 0.82, 0.74))
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(label)
+	return label
+
+
+func _on_visibility_changed() -> void:
+	if is_visible_in_tree():
+		refresh_time()
+
+
+func refresh_time() -> void:
+	"""Ask the server, and show what it says - or that it could not be asked."""
+	if _asking_time or time_made_label == null:
+		return
+	_asking_time = true
+	var asking: Callable = fetch_time if fetch_time.is_valid() else Callable(Api, "get_json")
+	var res: Dictionary = await asking.call(TIME_PATH)
+	_asking_time = false
+	if not is_inside_tree():
+		return
+	var body: Variant = res.get("data", {})
+	if res.get("ok", false) and body is Dictionary:
+		show_time(body, CharacterData.active_character_index)
+	else:
+		time_made_label.text = "Time played: the server could not be reached."
+		time_played_label.text = ""
+
+
+func show_time(data: Dictionary, slot: int) -> void:
+	var heroes: Variant = data.get("heroes", {})
+	time_made_label.text = made_words(int(data.get("created_at", 0)), int(data.get("now", 0)))
+	time_played_label.text = played_words(int(data.get("played", 0)),
+		int((heroes as Dictionary).get(str(slot), 0)) if heroes is Dictionary else 0)
+
+
+static func made_words(made: int, now: int) -> String:
+	"""Account made Oct 3, 2026, 66 days ago."""
+	if made <= 0:
+		return ""
+	var days: int = int(maxi(0, now - made) / 86400.0)
+	var when: String = "today" if days == 0 else ("yesterday" if days == 1 else "%d days ago" % days)
+	return "Account made %s, %s" % [LocalTime.date(made), when]
+
+
+static func played_words(total: int, hero: int) -> String:
+	"""Played 12 h 40 m - this hero 3 h 5 m."""
+	return "Played %s  -  this hero %s" % [LocalTime.span(total), LocalTime.span(hero)]
 
 
 # =============================================================================
