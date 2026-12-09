@@ -788,11 +788,13 @@ func _test_slimes_merge() -> void:
 		(proxy.get("_box") as Node2D).scale == Vector2(6, 6) and is_equal_approx(float(proxy.get("size_now")), 6.0))
 	world.queue_free()
 	await get_tree().process_frame
-	# ---- the run: alone only ----
+	# ---- the run: alone, and (0.190.0) a party that merges as one ----
 	var run_code: String = _code_src("res://src/world/endless/endlessrun.gd")
-	check("the run merges alone and never in a party: on at its start as not shared(), off once somebody comes in",
-		_func_body(run_code, "func start(").contains("swarm.set(\"merging\", not shared())")
-		and _func_body(run_code, "func _timed_process(").contains("swarm.set(\"merging\", false)"))
+	var as_party: String = _func_body(run_code, "func _merge_as_party(")
+	check("the run merges alone, and in a party only while it merges as one, the leader deciding (0.190.0; _test_slimes_merge_in_a_party() plays it)",
+		_func_body(run_code, "func start(").contains("swarm.set(\"merging\", not shared() or bool(party.call(\"shares_merges\")))")
+		and _func_body(run_code, "func _timed_process(").contains("_merge_as_party()")
+		and as_party.contains("swarm.set(\"merging\", as_one)") and as_party.contains("swarm.set(\"merge_decides\", leading())"))
 	print("  slimes merge: done")
 
 
@@ -4220,3 +4222,172 @@ func _test_no_landing_in_the_black() -> void:
 	view.queue_free()
 	await get_tree().process_frame
 	print("  no landing in the black: done")
+
+
+# =============================================================================
+# SLIMES MERGE IN A PARTY (0.190.0)
+# =============================================================================
+# The owner, of the marbled slimes in party runs: "lets get it all done
+# improve and upgrade as needed". Two games, then a third, on stand-in links
+# that pass "en" as the server does (testrunner_8's), the server saying it
+# passes merges ("rm").
+
+func _test_slimes_merge_in_a_party() -> void:
+	section("SLIMES MERGE IN A PARTY (0.190.0): the leader's copy merges, every copy makes the same merges, blows and big slimes agree, a late arrival sees the marbles")
+	var Run: GDScript = load("res://src/world/endless/endlessrun.gd") as GDScript
+	const SwarmScript := preload("res://src/world/endless/swarm.gd")
+	const PartyScript := preload("res://src/world/endless/endlessparty.gd")
+	var LinkScript := GDScript.new()
+	LinkScript.source_code = _party_link_script().source_code \
+		+ "var merges_ok: bool = true\nfunc run_merges() -> bool:\n\treturn merges_ok\n"
+	LinkScript.reload()
+	var la: Node = LinkScript.new()
+	var lb: Node = LinkScript.new()
+	la.set("me", 1)
+	lb.set("me", 2)
+	for l in [la, lb]:
+		l.set("leader", 1)
+		l.set("others", 1)
+		add_child(l)
+	la.set("peers", [lb])
+	lb.set("peers", [la])
+	var a: Array = _party_game(Run, la, Vector2(760, 1200))
+	var b: Array = _party_game(Run, lb, Vector2(780, 1200))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	la.set("bodies", {2: b[3]})
+	lb.set("bodies", {1: a[3]})
+	var run_a: Node = a[1]
+	var run_b: Node = b[1]
+	var party_a: Node = a[2]
+	var party_b: Node = b[2]
+	var swarm_a: Node = run_a.get("swarm")
+	var swarm_b: Node = run_b.get("swarm")
+	(b[3] as Node2D).global_position = Vector2(768, 1000)
+	_party_frames([a, b], 0.3)
+	(a[3] as Node2D).global_position = Vector2(700, 800)
+	(b[3] as Node2D).global_position = Vector2(840, 800)
+	_party_frames([a, b], 5.0)
+	_party_frames([a, b], 2.0)
+	check("both games merge as one: merging on, the leader's copy deciding, the other's making what it is told",
+		int(run_a.get("state")) == 1 and bool(party_a.call("shares_merges")) and bool(party_b.call("shares_merges"))
+		and bool(swarm_a.get("merging")) and bool(swarm_b.get("merging"))
+		and bool(swarm_a.get("shared_merges")) and bool(swarm_b.get("shared_merges"))
+		and bool(swarm_a.get("merge_decides")) and not bool(swarm_b.get("merge_decides")),
+		[run_a.get("state"), party_a.call("shares_merges"), party_b.call("shares_merges")])
+	# A land of their own beside the stage's: fire slimes, born on both.
+	party_a.call("spawn", 4, PackedVector2Array(), 60, Element.Type.FIRE)
+	_party_frames([a, b], 0.3)
+	var fire: Array = []
+	var plain: Array = []
+	var sa: PackedByteArray = swarm_a.get("state")
+	var sb: PackedByteArray = swarm_b.get("state")
+	var ea: PackedByteArray = swarm_a.get("elem")
+	for i in int(swarm_a.get("_high")):
+		if sa[i] == 1 and sb[i] == 1:
+			if ea[i] == Element.Type.FIRE:
+				fire.append(i)
+			elif plain.size() < 6 and (swarm_a.get("hp") as PackedFloat32Array)[i] > 10.0:
+				plain.append(i)
+	var k: int = plain[0]
+	var made: bool = bool(swarm_a.call("merge_slimes", k, plain[1])) and bool(swarm_a.call("merge_slimes", k, fire[0])) \
+		and bool(swarm_a.call("merge_slimes", k, plain[2]))
+	_party_frames([a, b], 0.3)
+	check("the leader's merges reach the other copy: the same keeper holds the same slimes, health and lands - marbled on both",
+		made and _big_alike(swarm_a, swarm_b, k) and int((swarm_b.get("held") as PackedInt32Array)[k]) == 4
+		and (swarm_b.get("mixed") as PackedByteArray)[k] == 1 and _same_swarm(swarm_a, swarm_b).is_empty(),
+		[made, _big_of(swarm_a, k), _big_of(swarm_b, k), _same_swarm(swarm_a, swarm_b)])
+	# ---- a blow on a big one ----
+	var before: float = (swarm_a.get("hp") as PackedFloat32Array)[k]
+	var worth: int = int((swarm_b.get("size_x") as PackedFloat32Array)[k])
+	swarm_b.call("hurt", k, 5.0)
+	_party_frames([a, b], 0.3)
+	check("a blow on a big one is told whole - the blow times its size (%d) - and both copies take the same" % worth,
+		worth >= 2 and is_equal_approx(before - (swarm_a.get("hp") as PackedFloat32Array)[k], 5.0 * worth)
+		and _big_alike(swarm_a, swarm_b, k), [before, _big_of(swarm_a, k), _big_of(swarm_b, k)])
+	# ---- a blow and a merge cross on the wire ----
+	var x: int = plain[3]
+	swarm_a.call("merge_slimes", k, x)
+	swarm_b.call("hurt", x, 3.0)
+	_party_frames([a, b], 0.3)
+	check("  a blow on its way for a slime just merged away goes on to the one that took it in: the copies still agree",
+		_big_alike(swarm_a, swarm_b, k) and (swarm_a.get("state") as PackedByteArray)[x] != 1
+		and (swarm_b.get("state") as PackedByteArray)[x] != 1, [_big_of(swarm_a, k), _big_of(swarm_b, k)])
+	# ---- the leader's word brings a copy back ----
+	var hb: PackedFloat32Array = swarm_b.get("hp")
+	hb[k] -= 7.0
+	swarm_b.set("hp", hb)
+	var held_b: PackedInt32Array = swarm_b.get("held")
+	held_b[k] += 2
+	swarm_b.set("held", held_b)
+	swarm_b.set("_clock", 10.0)
+	swarm_a.set("_bigs", PackedInt32Array([k]))
+	var went_own_way: bool = not _big_alike(swarm_a, swarm_b, k)
+	_party_frames([a, b], PartyScript.BIG_EVERY + 0.3)
+	check("a copy that went its own way is brought back by the leader's word on its big slimes ('bg')",
+		went_own_way and _big_alike(swarm_a, swarm_b, k), [_big_of(swarm_a, k), _big_of(swarm_b, k)])
+	swarm_a.call("forget_truths")
+	var older: PackedInt32Array = swarm_a.call("big_truths", PartyScript.BIGS_MOST)
+	swarm_b.call("hurt", k, 2.0)
+	var struck_hp: float = (swarm_b.get("hp") as PackedFloat32Array)[k]
+	swarm_b.call("apply_truths", older)
+	check("  but not a word from before its own player's blow: that would heal it for a moment",
+		is_equal_approx((swarm_b.get("hp") as PackedFloat32Array)[k], struck_hp))
+	swarm_b.set("_clock", 20.0)
+	_party_frames([a, b], PartyScript.BIG_EVERY + 0.3)
+	check("  and once the leader has that blow too, they agree again", _big_alike(swarm_a, swarm_b, k),
+		[_big_of(swarm_a, k), _big_of(swarm_b, k)])
+	# ---- somebody walks in ----
+	var lc: Node = LinkScript.new()
+	lc.set("me", 3)
+	lc.set("leader", 1)
+	lc.set("others", 2)
+	add_child(lc)
+	la.set("others", 2)
+	lb.set("others", 2)
+	la.set("peers", [lb, lc])
+	lb.set("peers", [la, lc])
+	lc.set("peers", [la, lb])
+	var c: Array = _party_game(Run, lc, Vector2(768, 1200))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	lc.set("bodies", {1: a[3], 2: b[3]})
+	la.set("bodies", {2: b[3], 3: c[3]})
+	lb.set("bodies", {1: a[3], 3: c[3]})
+	_party_frames([a, b, c], 0.3)
+	_party_frames([a, b, c], PartyScript.BIG_EVERY + 0.3)
+	var swarm_c: Node = (c[1] as Node).get("swarm")
+	check("a game that walks in mid-run gets the big ones as they stand - their count, health and marbles",
+		_big_alike(swarm_a, swarm_c, k) and (swarm_c.get("mixed") as PackedByteArray)[k] == 1
+		and bool(party_a.call("shares_merges")), [_big_of(swarm_a, k), _big_of(swarm_c, k)])
+	# ---- who merges as one ----
+	var members: Dictionary = party_a.get("_members")
+	var was: Array = members[3]
+	members[3] = [1, 0, 0, 0, 1]
+	var with_old: bool = bool(party_a.call("shares_merges"))
+	run_a.call("_merge_as_party")
+	var old_stops: bool = not bool(swarm_a.get("merging")) and not bool(swarm_a.get("shared_merges"))
+	members[3] = was
+	la.set("merges_ok", false)
+	var old_server: bool = bool(party_a.call("shares_merges"))
+	la.set("merges_ok", true)
+	run_a.call("_merge_as_party")
+	check("a game from before (no sixth number in its 'me') or a server that does not pass merges: nobody merges, as before",
+		not with_old and old_stops and not old_server and bool(swarm_a.get("merging")), [with_old, old_server])
+	for g in [a, b, c]:
+		(g[0] as Node).queue_free()
+	for l in [la, lb, lc]:
+		(l as Node).queue_free()
+	await get_tree().process_frame
+	print("  slimes merge in a party: done")
+
+
+func _big_of(swarm: Node, i: int) -> Array:
+	"""_test_slimes_merge_in_a_party(): what slot `i` is on one copy."""
+	return [(swarm.get("state") as PackedByteArray)[i], (swarm.get("held") as PackedInt32Array)[i],
+		snappedf((swarm.get("hp") as PackedFloat32Array)[i], 0.01), (swarm.get("size_x") as PackedFloat32Array)[i],
+		swarm.call("mix_of", i)]
+
+
+func _big_alike(one: Node, other: Node, i: int) -> bool:
+	return _big_of(one, i) == _big_of(other, i) and (one.get("state") as PackedByteArray)[i] == 1

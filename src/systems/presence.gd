@@ -213,6 +213,10 @@ var _server_relays: bool = false
 var _server_health: bool = false
 # Said in the welcome (0.93.3): the server passes the party's run on.
 var _server_runs: bool = false
+# SLIMES MERGE IN A PARTY (0.190.0): the server passes the leader's merges
+# and big slimes ("rm" in its welcome). One it does not know would drop the
+# whole message, so they are sent only to a server that says this.
+var _server_run_merges: bool = false
 # THE HEALER'S RUN TOGETHER (0.105.0): the server seats the run a room per
 # party ("hr" in its welcome), so the run may say it is there.
 var _server_healer_rooms: bool = false
@@ -337,6 +341,12 @@ func runs() -> bool:
 	"""True while the link is open to a server that passes a party's run
 	between the games in its arena (0.93.3)."""
 	return shares() and _server_runs
+
+
+func run_merges() -> bool:
+	"""True while the link is open to a server that passes a party's slime
+	merges (0.190.0, endlessparty.gd)."""
+	return runs() and _server_run_merges
 
 
 func healer_rooms() -> bool:
@@ -575,6 +585,7 @@ func _pump(delta: float, player: Node) -> void:
 		_server_relays = false
 		_server_health = false
 		_server_runs = false
+		_server_run_merges = false
 		_server_healer_rooms = false
 		_server_descent_rooms = false
 		_server_forge_rooms = false
@@ -794,6 +805,7 @@ func handle_message(message: Dictionary) -> void:
 			_server_relays = int(message.get("x", 0)) >= 1
 			_server_health = int(message.get("sh", 0)) >= SERVER_HEALTH
 			_server_runs = int(message.get("en", 0)) >= RUN_VERSION
+			_server_run_merges = int(message.get("rm", 0)) >= 1
 			_server_healer_rooms = int(message.get("hr", 0)) >= 1
 			_server_descent_rooms = int(message.get("dr", 0)) >= 1
 			_server_forge_rooms = int(message.get("fr", 0)) >= FORGE_PARTY

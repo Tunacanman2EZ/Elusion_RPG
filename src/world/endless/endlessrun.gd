@@ -666,10 +666,7 @@ func _timed_process(delta: float) -> void:
 				_clear_arena()
 		return
 	elapsed += delta
-	# Somebody came into a run begun alone: no more merging (swarm.gd SLIMES
-	# MERGE - a party's copies cannot yet agree on one).
-	if shared() and bool(swarm.get("merging")):
-		swarm.set("merging", false)
+	_merge_as_party()
 	# Every game, leader or not: a follower's is told in its "me".
 	var frame_usec: int = Time.get_ticks_usec()
 	if _last_frame_usec > 0 and not _slow_on_purpose():
@@ -926,11 +923,33 @@ func start() -> void:
 	players = int(party.call("members")) if party != null and shared() else 1
 	swarm.set("slain", 0)
 	swarm.set("my_slain", 0)
-	# SLIMES MERGE (0.177.0): a run alone only, for now (swarm.gd).
-	swarm.set("merging", not shared())
+	# SLIMES MERGE (0.177.0): a run alone, and (0.190.0) a party that merges
+	# as one (_merge_as_party()).
+	swarm.set("merging", not shared() or bool(party.call("shares_merges")))
+	_merge_as_party()
 	_set_door(false)
 	_enter_stage(1)
 	Audio.play("teleport")
+
+
+func _merge_as_party() -> void:
+	"""SLIMES MERGE IN A PARTY (0.190.0, swarm.gd): alone, the swarm merges
+	as it always has. In a party it merges only while every game here makes
+	the leader's merges (endlessparty.gd shares_merges()) - and only the
+	leader's copy decides them; the others make what it tells. Somebody from
+	before comes in, and nobody merges until they go, as before 0.190.0 (a
+	big one already made stays, and falls as it is hit)."""
+	if swarm == null:
+		return
+	if not shared():
+		swarm.set("shared_merges", false)
+		swarm.set("merge_decides", true)
+		return
+	var as_one: bool = bool(party.call("shares_merges"))
+	if bool(swarm.get("merging")) != as_one:
+		swarm.set("merging", as_one)
+	swarm.set("shared_merges", as_one)
+	swarm.set("merge_decides", leading())
 
 
 func take_over() -> void:

@@ -16193,6 +16193,54 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Slimes merge in a party, marbles and all (0.190.0)
+
+The owner, of the marbled slimes in party runs: "lets get it all done
+improve and upgrade as needed". Until now a party's swarm never merged (the
+games' copies could not agree on one), so marbling showed alone. **Server
+first**: the API's presence.py passes the new keys ("rm" in its welcome).
+- **The leader decides** (swarm.gd SLIMES MERGE IN A PARTY): its copy finds
+  merges as alone (`merge_decides`) and logs each - keeper, its batch,
+  taken, its batch (`take_merge_log()`). The party sends them each tick as
+  "mg" (endlessparty.gd, at most MERGES_MOST numbers, 256 merges; in the
+  first message, before the batches, since a merge frees a slot a batch may
+  fill). The others never find merges: `apply_merges()` makes the leader's,
+  its keeper keeping whatever this copy holds (`merge_slimes(a, b, true)`);
+  one already gone here goes quietly (`_gone_quietly()`).
+- **What is told is what was taken**: `hurt()` takes and tells the blow
+  times its worth (`int(size_x)`), capped at HIT_MOST in a party; before, it
+  told the bare blow and the other copies took less off a big slime.
+- **A blow on its way for a slime merged away** goes on to its keeper
+  (`_went_into`, FORWARD_SECONDS 3, `alive_as()`), on every copy.
+- **The leader's word on its big slimes** ("bg", `big_truths()` /
+  `apply_truths()`): every BIG_EVERY (0.5 s) those changed, all every
+  BIG_ALL_EVERY (3 s) and after a "need" - slot, batch, held, health, one's
+  health, land, and each land's count (TRUTH_HEAD 7, then pairs). A hit and
+  a merge can cross on the wire (a blow killing a small one on one copy
+  just before the merge reaches it), and this brings any copy back. Not
+  taken for a slime this game's player struck within TRUTH_HOLD (0.6 s) if
+  it would grow or heal it - that blow has not reached the leader yet.
+  `_hit_at` starts at -NEVER_STRUCK: a new copy's clock starts at 0, and a
+  late arrival took every word as "just struck" and refused it. A slime a
+  copy no longer has is not brought back.
+- **Who merges as one** (endlessparty.gd `shares_merges()`): a server that
+  says "rm" (Presence.run_merges()) and every other game here saying it
+  does - the sixth number of its "me". One from before, or not heard from
+  yet, and nobody merges (endlessrun.gd `_merge_as_party()`, each frame of a
+  run; a big one already made stays). start() turns merging on for a party
+  that merges as one.
+- **A late arrival** gets every slime plain in "full" (six numbers, as
+  before), then the big ones' word, all of them.
+- Measured in the sandbox: 3,000 slimes born at once made 2,238 merges in
+  their first second, 440 in the next, then few; a run's crowd comes in at
+  a rate.
+- Tests: `_test_slimes_merge_in_a_party()` (testrunner_14: two games, then a
+  third, on stand-in links - the merges, a blow on a big one, a blow and a
+  merge crossing, the word bringing a copy back and held off after its own
+  blow, a late arrival's marbles, an old game or server stopping it;
+  sabotage-caught: no forwarding, the bare blow told). `_test_slimes_merge()`
+  now checks the party rule instead of "never in a party".
+
 ### The slimes come to the door too (0.189.2)
 
 The owner: "lets fix the arena". Since 0.189.1 a player pushed up against

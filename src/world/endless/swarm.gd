@@ -271,11 +271,10 @@ const MARK_WRAP := 1 << 30
 #     counted slain - and shrinks through the sizes, throwing up to
 #     SHED_POPS small dying slimes beside it.
 #   - It bites harder (BIG_TOUCH) and from further (its size).
-#   - ALONE ONLY, FOR NOW: endlessrun.gd switches it on for a run nobody else
-#     shares. In a party each game moves its own copy of the crowd, so a merge
-#     has to be the leader's and told (the next step); until then a party's
-#     swarm never merges and plays exactly as before. The Crowned's horde and
-#     the Testing Ground leave it off.
+#   - IN A PARTY TOO (0.190.0, SLIMES MERGE IN A PARTY below): the leader's
+#     copy decides every merge and the others make the same ones. Before,
+#     a party's swarm never merged. The Crowned's horde and the Testing
+#     Ground leave it off.
 const MERGE_TIERS := [1, 3, 9, 27, 81, 243, 729, 2187, 5000]
 const MERGE_SIZES := [1, 2, 3, 4, 6, 8, 12, 16, 20]
 const MERGE_MOST := 5000
@@ -546,8 +545,37 @@ var stand_slack: float = 0.0
 var proxies_a_tick: int = 0
 const PHONE_STAND_SLACK := 3.0
 var _rng := RandomNumberGenerator.new()
-# SLIMES MERGE (0.177.0): on for a run alone (endlessrun.gd).
+# SLIMES MERGE (0.177.0): on for a run alone, and (0.190.0) for a party
+# whose every game merges as one (endlessrun.gd).
 var merging: bool = false
+# SLIMES MERGE IN A PARTY (0.190.0; the owner, of the marbled slimes in party
+# runs: "lets get it all done improve and upgrade as needed"). Each game in a
+# party moves its own copy of the crowd, so a merge cannot be each copy's
+# own: it is the LEADER's. Its copy finds them (`merge_decides`) and logs
+# each (take_merge_log()) for the party to send ("mg", endlessparty.gd);
+# every other copy makes the same merge, the leader's keeper keeping
+# (apply_merges()). A hit on its way for a slime already merged away goes on
+# to the one that took it in (`_went_into`, for FORWARD_SECONDS). A hit and
+# a merge can still cross on the wire - a blow that kills a small slime on
+# one copy just before the merge reaches it - so now and then the leader
+# says what each merged slime holds (big_truths(), "bg") and the others take
+# it (apply_truths()); unless this game's own player struck it within
+# TRUTH_HOLD, when an older word would make it grow back for a moment.
+const FORWARD_SECONDS := 3.0
+const TRUTH_HOLD := 0.6
+# Struck by nobody yet: long before any clock (a new copy's starts at 0).
+const NEVER_STRUCK := 1.0e9
+# A blow as the party passes it: the presence server's MAX_HIT.
+const HIT_MOST := 100000
+# A big slime's word on the wire: slot, batch, held, health, one's health,
+# land, how many lands - then a land (LANDS' place) and its count for each.
+const TRUTH_HEAD := 7
+var shared_merges: bool = false
+var merge_decides: bool = true
+var _merge_log := PackedInt32Array()
+var _went_into: Dictionary = {}     # batch x MOST + slot -> [keeper, its batch, until]
+var _told: Dictionary = {}          # (leader) slot -> [batch, held, health] last said
+var _hit_at := PackedFloat32Array() # when this game's own player last struck it
 var held := PackedInt32Array()      # slimes inside; 1 for a plain one
 var unit := PackedFloat32Array()    # one slime's full health, inside it
 var rest := PackedFloat32Array()    # it may merge again from this clock
@@ -630,6 +658,8 @@ func _init() -> void:
 	_mix.resize(MOST * LANDS.size())
 	_mix_b.resize(MOST)
 	_mix_w.resize(MOST)
+	_hit_at.resize(MOST)
+	_hit_at.fill(-NEVER_STRUCK)
 	_buffer = still_parts(MOST)
 
 
@@ -776,6 +806,9 @@ func clear() -> void:
 	alive = 0
 	_high = 0
 	_free = PackedInt32Array()
+	_merge_log = PackedInt32Array()
+	_went_into.clear()
+	_told.clear()
 	_order = PackedInt32Array()
 	_write_buffer()
 	_park_proxies()
@@ -891,6 +924,7 @@ func _place(i: int, spot: Vector2, sway: float, number: int, health: float, land
 	size_x[i] = 1.0
 	mixed[i] = 0
 	_mix_b[i] = 0.0
+	_hit_at[i] = -NEVER_STRUCK
 	if not _tide_rects.is_empty():
 		_float_up(i)
 	if not _lava_rooms.is_empty():
@@ -946,23 +980,218 @@ func hurt(i: int, amount: float) -> void:
 	# every slime once merging is off - a party's copies all take a blow as
 	# it was dealt, so a big one left from before somebody joined dies on
 	# every copy at once.
+	# WHAT IS TOLD IS WHAT WAS TAKEN (0.190.0): the blow times its worth, so
+	# every copy of a party's swarm takes the same whole blow (hurt_remote()).
 	var inside: int = held[i]
-	var worth: float = size_x[i] if merging else 1.0
-	var died: bool = _take(i, float(dealt) * worth)
+	var worth: int = int(size_x[i]) if merging else 1
+	var total: int = dealt * maxi(1, worth)
+	if shared_merges:
+		total = mini(total, HIT_MOST)
+	var died: bool = _take(i, float(total))
+	_hit_at[i] = _clock
 	if died:
 		my_slain += inside
 	elif held[i] < inside:
 		my_slain += inside - held[i]
-	struck.emit(i, gen[i], dealt, died)
+	struck.emit(i, gen[i], total, died)
 
 
 func hurt_remote(i: int, number: int, amount: int) -> bool:
 	"""A blow another game in the party landed on the slime of batch `number`
 	in slot `i`. Nothing if that slime is gone (dead, or the slot born again
-	since). Returns whether it died of it."""
-	if i < 0 or i >= _high or state[i] != 1 or gen[i] != number or amount < 1:
+	since) - unless it was merged away just now, when it goes on to the one
+	that took it in (SLIMES MERGE IN A PARTY). Returns whether it died of it."""
+	if amount < 1:
 		return false
-	return _take(i, float(amount))
+	var at: int = alive_as(i, number)
+	if at < 0:
+		return false
+	return _take(at, float(amount))
+
+
+func alive_as(i: int, number: int) -> int:
+	"""The slot the slime of batch `number` first born in slot `i` lives in
+	now: `i`, the one it was merged into (and so on, a few deep), or -1."""
+	for hop in 4:
+		if i >= 0 and i < _high and state[i] == 1 and gen[i] == number:
+			return i
+		var went: Variant = _went_into.get(number * MOST + i)
+		if not (went is Array) or float(went[2]) < _clock:
+			return -1
+		i = int(went[0])
+		number = int(went[1])
+	return -1
+
+
+func take_merge_log(most: int) -> PackedInt32Array:
+	"""(A party's leader.) The merges made since the last ask, four numbers
+	each - keeper, its batch, taken, its batch - at most `most` numbers; the
+	rest wait for the next."""
+	var count: int = mini(_merge_log.size(), most - most % 4)
+	var out: PackedInt32Array = _merge_log.slice(0, count)
+	_merge_log = _merge_log.slice(count)
+	_forget_old_ways()
+	return out
+
+
+func apply_merges(numbers: PackedInt32Array) -> int:
+	"""(Not leading.) The leader's merges, made here: the same keeper takes
+	the same slime in. One already gone here goes quietly (it was merged on
+	the leader's copy), and a hit still on its way finds the keeper.
+	Returns how many merged."""
+	var made: int = 0
+	for k in range(0, numbers.size() - 3, 4):
+		var a: int = numbers[k]
+		var ga: int = numbers[k + 1]
+		var b: int = numbers[k + 2]
+		var gb: int = numbers[k + 3]
+		var a_here: bool = a >= 0 and a < _high and state[a] == 1 and gen[a] == ga
+		var b_here: bool = b >= 0 and b < _high and state[b] == 1 and gen[b] == gb
+		if a_here and b_here:
+			if merge_slimes(a, b, true):
+				made += 1
+			continue
+		if b_here:
+			_gone_quietly(b)
+		_went_into[gb * MOST + b] = [a, ga, _clock + FORWARD_SECONDS]
+	_forget_old_ways()
+	return made
+
+
+func _gone_quietly(i: int) -> void:
+	"""A slime that is no longer one of the crowd, not slain: taken into
+	another on the leader's copy."""
+	state[i] = 0
+	mixed[i] = 0
+	_mix_b[i] = 0.0
+	_free.append(i)
+	alive -= 1
+
+
+func _forget_old_ways() -> void:
+	if _went_into.size() < 2048:
+		return
+	for key in _went_into.keys():
+		if float((_went_into[key] as Array)[2]) < _clock:
+			_went_into.erase(key)
+
+
+func big_truths(most: int) -> PackedInt32Array:
+	"""(A party's leader.) What its merged slimes hold that it has not yet
+	said, TRUTH_HEAD numbers and two a land each - held 0 for one gone, and
+	a big one shrunk to one said once more - at most `most` numbers; the
+	rest wait for the next. forget_truths() has it say them all again."""
+	var out := PackedInt32Array()
+	var now_big := {}
+	# The merged ones of the last step (_bigs): one merged since is said with
+	# the next.
+	for i in _bigs:
+		if state[i] != 1 or held[i] < 2 or now_big.has(i):
+			continue
+		now_big[i] = true
+		var health: int = maxi(1, ceili(hp[i]))
+		var said: Variant = _told.get(i)
+		if said is Array and int(said[0]) == gen[i] and int(said[1]) == held[i] and int(said[2]) == health:
+			continue
+		var record: PackedInt32Array = _truth_of(i, health)
+		if out.size() + record.size() > most:
+			return out
+		out.append_array(record)
+		_told[i] = [gen[i], held[i], health]
+	for i in _told.keys():
+		if now_big.has(i):
+			continue
+		var said: Array = _told[i]
+		var record: PackedInt32Array
+		if i < _high and state[i] == 1 and gen[i] == int(said[0]):
+			record = _truth_of(i, maxi(1, ceili(hp[i])))
+		else:
+			record = PackedInt32Array([i, int(said[0]), 0, 0, 0, 0, 0])
+		if out.size() + record.size() > most:
+			return out
+		out.append_array(record)
+		_told.erase(i)
+	return out
+
+
+func _truth_of(i: int, health: int) -> PackedInt32Array:
+	var record := PackedInt32Array([i, gen[i], held[i], health, maxi(1, roundi(unit[i])), maxi(0, elem[i]), 0])
+	if mixed[i] == 1:
+		var base: int = i * LANDS.size()
+		var lands: int = 0
+		for k in LANDS.size():
+			if _mix[base + k] > 0:
+				record.append(k)
+				record.append(_mix[base + k])
+				lands += 1
+		record[6] = lands
+	return record
+
+
+func forget_truths() -> void:
+	"""(A party's leader.) Say every merged slime again with the next
+	big_truths() - a game walked in, or it is time to."""
+	_told.clear()
+
+
+func apply_truths(numbers: PackedInt32Array) -> int:
+	"""(Not leading.) The leader's word on its merged slimes: each one this
+	copy holds as the same slime takes what the leader's holds - its count,
+	health and lands - or dies, held 0. Not one this game's player struck
+	within TRUTH_HOLD, if the word would make it bigger or healthier: that
+	blow is on its way to the leader and the next word will have it. A slime
+	this copy no longer has is not brought back. Returns how many it took."""
+	var taken: int = 0
+	var k: int = 0
+	while k + TRUTH_HEAD <= numbers.size():
+		var lands: int = numbers[k + 6]
+		var end: int = k + TRUTH_HEAD + 2 * lands
+		if lands < 0 or lands > LANDS.size() or end > numbers.size():
+			break
+		var i: int = numbers[k]
+		var count: int = numbers[k + 2]
+		var health: float = float(numbers[k + 3])
+		if i >= 0 and i < _high and state[i] == 1 and gen[i] == numbers[k + 1]:
+			var struck_now: bool = _clock - _hit_at[i] < TRUTH_HOLD
+			if count <= 0:
+				_take(i, hp[i] + 1.0)
+				taken += 1
+			elif not (struck_now and (count > held[i] or health > hp[i])):
+				held[i] = count
+				hp[i] = health
+				unit[i] = float(maxi(1, numbers[k + 4]))
+				size_x[i] = size_for(count)
+				if size_x[i] > 1.0:
+					_had_big = true
+				_set_mix(i, numbers[k + 5], numbers.slice(k + TRUTH_HEAD, end))
+				taken += 1
+		k = end
+	return taken
+
+
+func _set_mix(i: int, land: int, pairs: PackedInt32Array) -> void:
+	"""MARBLED: slime `i`'s lands as the leader's copy has them - two or
+	more, marbled; one, plain in it; none, plain in `land`."""
+	var n: int = LANDS.size()
+	var base: int = i * n
+	for k in n:
+		_mix[base + k] = 0
+	var lands: int = 0
+	var last: int = -1
+	for p in range(0, pairs.size() - 1, 2):
+		var k: int = pairs[p]
+		if k >= 0 and k < n and pairs[p + 1] > 0:
+			_mix[base + k] = pairs[p + 1]
+			lands += 1
+			last = k
+	if lands >= 2:
+		mixed[i] = 1
+		_encode(i)
+		return
+	mixed[i] = 0
+	_mix_b[i] = 0.0
+	elem[i] = LANDS[last] if lands == 1 else land
+	hue[i] = Element.hue_for(elem[i])
 
 
 func _take(i: int, amount: float) -> bool:
@@ -1242,6 +1471,8 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 	var hy: float = ty - ROOM_REACH
 	var reach2: float = ROOM_REACH * ROOM_REACH
 	var merge_on: bool = merging
+	# A party's follower finds none: the leader's are told (apply_merges()).
+	var finding: bool = merge_decides
 	var now: float = _clock
 	var stamp: int = _step_n
 	_pairs.clear()
@@ -1259,7 +1490,7 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 			# SLIMES MERGE: the first rested slime in a cell owns it this step;
 			# the next rested one there merges with it.
 			if merge_on:
-				if rest[i] <= now:
+				if finding and rest[i] <= now:
 					if _m_stamp[c] != stamp:
 						_m_stamp[c] = stamp
 						_m_owner[c] = i
@@ -1311,7 +1542,8 @@ func _begin_step(target: Vector2, chasing: bool) -> void:
 		_ky0 = minf(_ky0, grown.position.y - 1.0)
 		_ky1 = maxf(_ky1, grown.end.y + 1.0)
 	if merge_on:
-		_merge_found(stamp)
+		if merge_decides:
+			_merge_found(stamp)
 		_build_pull(stamp)
 	_find_tides()
 	_find_lava()
@@ -1466,19 +1698,24 @@ func _float_up(i: int) -> void:
 			return
 
 
-func merge_slimes(a: int, b: int) -> bool:
+func merge_slimes(a: int, b: int, as_told: bool = false) -> bool:
 	"""Slimes `a` and `b` become one: the one with more inside keeps its
 	place, colour and number, and takes the other's slimes and health. Both
 	rest MERGE_REST. False when either is gone or the two would hold more
-	than MERGE_MOST."""
+	than MERGE_MOST. `as_told` (a party's merge, apply_merges()): `a` keeps,
+	as on the leader's copy, whatever this copy holds."""
 	if a == b or a < 0 or b < 0 or a >= _high or b >= _high or state[a] != 1 or state[b] != 1:
 		return false
-	if held[a] + held[b] > MERGE_MOST:
+	if held[a] + held[b] > MERGE_MOST and not as_told:
 		return false
-	if held[b] > held[a]:
+	if held[b] > held[a] and not as_told:
 		var swap: int = a
 		a = b
 		b = swap
+	if shared_merges:
+		if merge_decides and not as_told:
+			_merge_log.append_array(PackedInt32Array([a, gen[a], b, gen[b]]))
+		_went_into[gen[b] * MOST + b] = [a, gen[a], _clock + FORWARD_SECONDS]
 	var ca: int = held[a]
 	var cb: int = held[b]
 	var size_was: float = size_x[a]
