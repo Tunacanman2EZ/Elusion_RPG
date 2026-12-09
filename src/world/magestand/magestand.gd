@@ -60,7 +60,8 @@
 # nearest where it came in (send_to()); a stretch at nought is a BREACH - its
 # face down, rubble in the gap, the caps left over it for her to walk - and
 # what was hitting it runs through for the portal. The Repair card mends the
-# weakest of the gate and the stretches, rebuilding a breach. BOMBERS (from
+# gate and every stretch, rebuilding every breach (0.189.1; it was only the
+# weakest - _repair()). BOMBERS (from
 # wave BOMBERS_FROM, the land's slime with a lit fuse) make for a stretch and
 # blow BOMB_HIT off it; one slain on the way blows up where it stands,
 # hurting its neighbours. And a monster burns from one crater at a time.
@@ -218,7 +219,7 @@ const UPGRADES := {
 	"crit": {"name": "Sharper aim", "does": "8% more criticals"},
 	"double": {"name": "Double cast", "does": "15% chance of a second meteor"},
 	"pull": {"name": "The pull", "does": "10% chance a blast drags a pack in"},
-	"patch": {"name": "Repair", "does": "Mends the weakest wall 30%"},
+	"patch": {"name": "Repair", "does": "Mends every wall 30%"},
 	"firestorm": {"name": "Firestorm", "does": "Craters burn twice as wide and hot", "evolves": ["blast", "burn"]},
 	"shower": {"name": "Meteor shower", "does": "Criticals split into three", "evolves": ["crit", "double"]},
 	"comet": {"name": "Comet", "does": "Every 5th meteor is a comet", "evolves": ["cast", "power"]},
@@ -1528,11 +1529,15 @@ func weakest() -> int:
 
 
 func _repair(share: float) -> void:
-	var which: int = weakest()
-	if which == -1:
+	"""THE REPAIR CARD MENDS ALL OF IT (0.189.1; the owner: "instead of repair
+	lowest wall in mages stand i need to make it repair all walls"): the gate
+	and every stretch short of its most mended `share` of it, every breach
+	rebuilt. It mended only the weakest."""
+	if door < door_most:
 		_mend_gate(share)
-	elif which >= 0:
-		_rebuild(which, share)
+	for i in stretches.size():
+		if bool(stretches[i]["broken"]) or float(stretches[i]["health"]) < WALL_MOST:
+			_rebuild(i, share)
 
 
 func _move_monsters(delta: float) -> void:

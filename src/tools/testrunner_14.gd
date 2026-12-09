@@ -3947,3 +3947,265 @@ func _time_answer(path: String, asked: Array, ok: bool) -> Dictionary:
 		return {"ok": false, "status": 0, "data": {}}
 	return {"ok": true, "status": 200, "data": {"created_at": 1791000000, "played": 166200,
 		"heroes": {"0": 11100, "1": 2400}, "now": 1791000000 + 66 * 86400 + 5}}
+
+
+# =============================================================================
+# THE REPAIR CARD MENDS EVERY WALL (0.189.1)
+# =============================================================================
+# The owner: "instead of repair lowest wall in mages stand i need to make it
+# repair all walls".
+
+func _test_repair_mends_every_wall() -> void:
+	section("THE REPAIR CARD MENDS EVERY WALL (0.189.1): the gate and every stretch, every breach rebuilt")
+	const StandScript := preload("res://src/world/magestand/magestand.gd")
+	var stand = StandScript.new()
+	stand.set("seed_value", 4)
+	stand.set("steer", func() -> float: return 0.0)
+	add_child(stand)
+	await get_tree().process_frame
+	var most: float = StandScript.WALL_MOST
+	var share: float = StandScript.PATCH_SHARE
+	stand.door = stand.door_most * 0.5
+	stand.stretches[0]["health"] = most * 0.2
+	stand.stretches[2]["health"] = most * 0.9
+	stand.call("_breach", 4)
+	stand.state = StandScript.State.PICK
+	stand.picks_left = 1
+	stand.offers = ["patch"]
+	stand.pick(0)
+	var healths: Array = []
+	for one in stand.stretches:
+		healths.append(snappedf(float(one["health"]) / most, 0.01))
+	check("one Repair: the gate +30%, every stretch +30% (to its most at the most), the breach rebuilt, the whole ones as they were",
+		is_equal_approx(stand.door, stand.door_most * 0.8)
+		and healths == [0.5, 1.0, 1.0, 1.0, snappedf(share, 0.01), 1.0] and stand.breaches() == 0, [stand.door, healths])
+	check("  and its card says so",
+		str(StandScript.UPGRADES["patch"]["does"]) == "Mends every wall 30%")
+	stand.queue_free()
+	await get_tree().process_frame
+	print("  the Repair card: done")
+
+
+# =============================================================================
+# THE ENDLESS: THE DOOR IS THE LINE, A WAIT BEFORE THE END, NO WAY IN LATE
+# (0.189.1)
+# =============================================================================
+# The owner: "team mate died in slimes and while i was still in it he walked
+# through the door and the map reset" (his video: he stood against the shut
+# door from inside, his partner already fallen).
+
+func _test_the_endless_door_is_the_line() -> void:
+	section("THE ENDLESS (0.189.1): against the door from inside is in; a run ends only after nobody is in for a while; a late joiner's door shuts")
+	const RunScript := preload("res://src/world/endless/endlessrun.gd")
+	# ---- where a player stands, pressed to the shut door from inside --------------
+	var room: Node = (load("res://scene/endless.tscn") as PackedScene).instantiate()
+	var real_run: Node = room.get_node("endlessrun")
+	var door_at: Vector2 = (room.get_node("ysortworld/props/rundoor") as Node2D).position
+	var arena: Rect2 = real_run.get("arena_rect")
+	var corridor: Rect2 = real_run.get("corridor_rect")
+	var wake: Vector2 = real_run.get("wake_spot")
+	room.free()
+	var door_scene: Node = (load("res://scene/crypt/door.tscn") as PackedScene).instantiate()
+	var shut := door_scene.get_node("body/shut") as CollisionShape2D
+	var slab_top: float = door_at.y + shut.position.y - (shut.shape as RectangleShape2D).size.y / 2.0
+	door_scene.free()
+	var hero: Node = (load("res://scene/characters/tank.tscn") as PackedScene).instantiate()
+	var body := hero.get_node("bodyshape") as CollisionShape2D
+	var feet_under_body: float = -(body.position.y + (body.shape as CapsuleShape2D).height / 2.0)
+	hero.free()
+	var pressed := Vector2(door_at.x, slab_top + feet_under_body)
+	# ---- a run with the scene's rects and a door that says when it is locked ------
+	var world := Node2D.new()
+	add_child(world)
+	var props := Node2D.new()
+	props.name = "ysortworld"
+	world.add_child(props)
+	var shelf := Node2D.new()
+	shelf.name = "props"
+	props.add_child(shelf)
+	var lock_stub := GDScript.new()
+	lock_stub.source_code = "extends Node2D\nvar locked: bool = false\nfunc lock(on: bool) -> void:\n\tlocked = on\nfunc hold(_on: bool) -> void:\n\tlocked = false\n"
+	lock_stub.reload()
+	var door := Node2D.new()
+	door.name = "rundoor"
+	door.set_script(lock_stub)
+	door.position = door_at
+	shelf.add_child(door)
+	var run: Node = RunScript.new()
+	run.set("asks_ready", false)
+	run.set("arena_rect", arena)
+	run.set("corridor_rect", corridor)
+	world.add_child(run)
+	await get_tree().process_frame
+	run.process_mode = Node.PROCESS_MODE_DISABLED
+	check("pressed to the shut door from inside, a player's feet are in the old corridor line - and now count as in the run",
+		corridor.has_point(pressed) and pressed.y < door_at.y and bool(run.call("on_floor", pressed)),
+		[pressed, corridor, door_at])
+	check("  past the door's foot is out: the corridor, and where a fall wakes you",
+		not bool(run.call("on_floor", Vector2(door_at.x, door_at.y + 24.0))) and not bool(run.call("on_floor", wake))
+		and float(run.call("door_foot")) == door_at.y)
+	# ---- the wait before a party run ends -----------------------------------------
+	run.set("_grace_left", 0.0)
+	var ended_at: float = -1.0
+	var said: Array = []
+	run.call("over_for_nobody", 0.1, true)
+	for i in 30:
+		if bool(run.call("over_for_nobody", 0.1, false)):
+			ended_at = 0.1 * float(i + 1)
+			break
+	said.append(ended_at)
+	run.set("_grace_left", 0.0)
+	run.call("over_for_nobody", 0.1, true)
+	var back_in_saves: bool = true
+	for i in 15:
+		back_in_saves = back_in_saves and not bool(run.call("over_for_nobody", 0.1, false))
+	run.call("over_for_nobody", 0.1, true)
+	for i in 15:
+		back_in_saves = back_in_saves and not bool(run.call("over_for_nobody", 0.1, false))
+	check("nobody in ends a party run only after NOBODY_IN_SECONDS; somebody back in before then starts the wait again",
+		ended_at > RunScript.NOBODY_IN_SECONDS - 0.15 and ended_at < RunScript.NOBODY_IN_SECONDS + 0.15 and back_in_saves, said)
+	check("  the leader asks it every frame of a party run",
+		_func_body(_code_src("res://src/world/endless/endlessrun.gd"), "func _timed_process(").contains("over_for_nobody(delta, my_in or"))
+	# ---- a game that comes in part-way ----------------------------------------------
+	var locked_before: bool = bool(door.get("locked"))
+	run.call("follow_line", [RunScript.State.RUNNING, 90000, 1, 0, 0, 2, 500, 1])
+	check("a game that joins a run part-way locks its door: it waits for the next run",
+		not locked_before and int(run.get("state")) == RunScript.State.RUNNING and bool(door.get("locked")),
+		[locked_before, run.get("state")])
+	world.queue_free()
+	await get_tree().process_frame
+	print("  the Endless door: done")
+
+
+# =============================================================================
+# THE DESCENT ASKS READY ONCE, AND SAYS WHAT ITS BARS ARE (0.189.1)
+# =============================================================================
+# The owner: "at the end of the decent party menu popped up also we need a
+# explanation for fury and ward my player friend had no idea about it".
+
+func _test_the_descent_asks_once_and_says_its_bars() -> void:
+	section("THE DESCENT (0.189.1): Ready asked on the way in only; Ward and Fury explained on the panel and under the bars")
+	const DescentRun := preload("res://src/world/descent/descentrun.gd")
+	const Boons := preload("res://src/world/descent/descentboons.gd")
+	var made: Array = _descent_room_for_test(_endless_body_script(), true)
+	var room: Node2D = made[0]
+	var descent: Node = made[1]
+	await get_tree().process_frame
+	descent.call("_timed_process", 0.05)
+	var panel := descent.get("ready_panel") as CanvasLayer
+	var asked_first: bool = panel.visible
+	panel.call("press")
+	descent.call("_timed_process", 0.05)
+	var doors: Array = descent.get("doors")
+	(doors[0] as Node).emit_signal("walked_in", doors[0])
+	var began: bool = int(descent.get("state")) != DescentRun.State.WAITING
+	descent.call("_timed_process", 0.05)
+	descent.call("_end_run", false)
+	descent.call("_timed_process", 0.05)
+	descent.call("_timed_process", 0.05)
+	check("asked on the way in; after a run, no panel - the gate stays open and the doors with it",
+		asked_first and began and int(descent.get("state")) == DescentRun.State.WAITING
+		and bool(descent.get("gate_open")) and not panel.visible and bool(descent.call("_doors_open")),
+		[asked_first, began, descent.get("gate_open"), panel.visible])
+	# ---- the panel's lines ----
+	var ward_at: int = DescentRun.READY_KEYS.find("Ward")
+	var fury_at: int = DescentRun.READY_KEYS.find("Fury")
+	check("the Ready panel says what Ward and Fury are, Fury's number its own",
+		ward_at >= 0 and fury_at >= 0 and DescentRun.READY_KEYS.size() == DescentRun.READY_LINES.size()
+		and DescentRun.READY_LINES[ward_at] == Boons.WARD_WORDS and DescentRun.READY_LINES[fury_at] == Boons.FURY_WORDS
+		and Boons.FURY_WORDS.contains(" %d," % Boons.FURY_NEEDS), [ward_at, fury_at])
+	# ---- under the bars ----
+	(doors[0] as Node).emit_signal("walked_in", doors[0])
+	for i in 3:
+		descent.call("_process", DescentRun.FADE_SECONDS)
+	Boons.ward_most = 100
+	Boons.ward = 50
+	var hud: Node = descent.get("hud")
+	hud.call("paint")
+	await get_tree().process_frame
+	hud.call("paint")
+	var ward_row := hud.get("ward_row") as Control
+	var help := hud.get("bar_help") as Label
+	var on_ward: String = str(hud.call("bar_help_for", ward_row.get_global_rect().get_center()))
+	var elsewhere: String = str(hud.call("bar_help_for", Vector2(-50, -50)))
+	check("the mouse on the Ward bar shows its line under the bars; anywhere else, nothing",
+		ward_row.is_visible_in_tree() and on_ward == Boons.WARD_WORDS and elsewhere == "", [on_ward, elsewhere])
+	check("  and every click still goes through to the fight: the bars and the line take no mouse",
+		ward_row.mouse_filter == Control.MOUSE_FILTER_IGNORE and (hud.get("fury_row") as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and help.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	Boons.clear()
+	room.queue_free()
+	await get_tree().process_frame
+	print("  the Descent's Ready and bars: done")
+
+
+# =============================================================================
+# NO LANDING IN THE BLACK (0.189.1)
+# =============================================================================
+# The owner: "i teleported to player and i ended up in the black". Town has no
+# navigation, so SafeSpot asked only the walls - and the black has none.
+
+func _test_no_landing_in_the_black() -> void:
+	section("NO LANDING IN THE BLACK (0.189.1): with no navigation, a landing must be on a ground tile, not water")
+	# Its own world: no navigation from any other test, no walls but its own.
+	var view := SubViewport.new()
+	view.size = Vector2i(64, 64)
+	add_child(view)
+	var area := Node2D.new()
+	view.add_child(area)
+	var tiles := TileSet.new()
+	tiles.tile_size = Vector2i(32, 32)
+	var source := TileSetAtlasSource.new()
+	var image := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	source.texture = ImageTexture.create_from_image(image)
+	source.texture_region_size = Vector2i(32, 32)
+	source.create_tile(Vector2i.ZERO)
+	tiles.add_source(source, 0)
+	var ground := TileMapLayer.new()
+	ground.name = "ground"
+	ground.tile_set = tiles
+	area.add_child(ground)
+	var water := TileMapLayer.new()
+	water.name = "water"
+	water.tile_set = tiles
+	area.add_child(water)
+	for x in 10:
+		for y in 5:
+			ground.set_cell(Vector2i(x, y), 0, Vector2i.ZERO)
+	water.set_cell(Vector2i(5, 2), 0, Vector2i.ZERO)
+	var world := Node2D.new()
+	world.name = "ysortworld"
+	area.add_child(world)
+	var body := CharacterBody2D.new()
+	var shape := CollisionShape2D.new()
+	shape.name = "bodyshape"
+	var circle := CircleShape2D.new()
+	circle.radius = 8.0
+	shape.shape = circle
+	body.add_child(shape)
+	world.add_child(body)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var on_ground := Vector2(80, 80)
+	var in_black := Vector2(80, 400)
+	var by_edge := Vector2(80, 190)
+	var on_water := Vector2(176, 80)
+	var kept: Vector2 = SafeSpot.find(body, on_ground, 0)
+	var black: Vector2 = SafeSpot.find(body, in_black, 0)
+	var edge: Vector2 = SafeSpot.find(body, by_edge, 0)
+	var wet: Vector2 = SafeSpot.find(body, on_water, 0)
+	var edge_cell: Vector2i = ground.local_to_map(edge) if edge != Vector2.INF else Vector2i(-1, -1)
+	var wet_cell: Vector2i = ground.local_to_map(wet) if wet != Vector2.INF else Vector2i(-1, -1)
+	check("on the ground, the spot itself; out in the black with no ground near, no spot at all",
+		kept == on_ground and black == Vector2.INF, [kept, black])
+	check("  just off the edge, the nearest ring spot back on the ground",
+		edge != Vector2.INF and ground.get_cell_source_id(edge_cell) != -1, [edge, edge_cell])
+	check("  on the water, a spot beside it on dry ground",
+		wet != Vector2.INF and wet != on_water and ground.get_cell_source_id(wet_cell) != -1
+		and water.get_cell_source_id(wet_cell) == -1, [wet, wet_cell])
+	var hud_code: String = _code_only(FileAccess.get_file_as_string("res://src/ui/characterhud.gd"))
+	check("an arriving teleport is checked only on the map it lands on: another area's spot is taken as given",
+		hud_code.contains("SafeSpot.find(body, spot, 0) if area == AreaRegistry.current_area_id() else spot"))
+	view.queue_free()
+	await get_tree().process_frame
+	print("  no landing in the black: done")

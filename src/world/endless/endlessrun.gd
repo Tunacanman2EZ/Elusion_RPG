@@ -157,6 +157,9 @@ const COUNTDOWN_SECONDS := 5.0
 # A party run is not over while somebody says they are in; for this long after
 # it starts (or changes hands) nobody has had time to say so.
 const START_GRACE := 2.0
+# And once going, it is over only when nobody has been in for this long - a
+# step, or a "me" a beat late, never ends it in one frame (0.189.1).
+const NOBODY_IN_SECONDS := 2.0
 # WHERE A FALL WAKES YOU: BY THE CHEST (0.94.1). The owner: "need to make sure
 # it pots player by chest after death and has an arrow saying grab loot from
 # chest". wake_spot is where Go brings you, in the chest's reach (its 42 px
@@ -593,8 +596,36 @@ func in_arena(at: Vector2) -> bool:
 func on_floor(at: Vector2) -> bool:
 	"""A PLAYER on the arena's floor: in_arena(), or against the back wall,
 	where a player's origin stands over the floor's edge (swarm.gd
-	FLOOR_SLACK, 0.94.2) - in the run, and not to have slimes born beside it."""
-	return arena_rect.grow(SwarmScript.FLOOR_SLACK).has_point(at) and not corridor_rect.has_point(at)
+	FLOOR_SLACK, 0.94.2) - in the run, and not to have slimes born beside it.
+
+	THE DOOR IS THE LINE (0.189.1; the owner: "team mate died in slimes and
+	while i was still in it he walked through the door and the map reset").
+	corridor_rect starts at the corridor walls' top, 32 px in front of the
+	door, for the swarm; but a player's origin is its feet, 8 px under its
+	body, so one pushed up against the shut door from inside stands at about
+	y 1022 - in that rect. With his fallen partner already out, the leader
+	counted nobody in and ended the run, and the next one through the door
+	cleared the arena. A player is out only past the door's foot."""
+	if not arena_rect.grow(SwarmScript.FLOOR_SLACK).has_point(at):
+		return false
+	return not corridor_rect.has_point(at) or at.y < door_foot()
+
+
+func over_for_nobody(delta: float, anybody_in: bool) -> bool:
+	"""(A party's leader, each frame of a run.) Whether it is over: nobody in
+	for NOBODY_IN_SECONDS, and past the START_GRACE after it began or changed
+	hands. Somebody in puts the wait back to its full length."""
+	_grace_left -= delta
+	if anybody_in:
+		_grace_left = maxf(_grace_left, NOBODY_IN_SECONDS)
+		return false
+	return _grace_left <= 0.0
+
+
+func door_foot() -> float:
+	"""The run door's foot (its origin): a player past it is in the corridor."""
+	var door := get_node_or_null(door_path) as Node2D
+	return door.global_position.y if door != null else corridor_rect.position.y
 
 
 func _process(delta: float) -> void:
@@ -656,10 +687,9 @@ func _timed_process(delta: float) -> void:
 	_led = lead_now
 	if not lead_now:
 		return
-	_grace_left -= delta
 	# A PARTY RUN IS OVER WHEN NOBODY IS IN: each game says whether its player
-	# is (endlessparty.gd "me").
-	if shared() and _grace_left <= 0.0 and not my_in and int(party.call("others_in")) == 0:
+	# is (endlessparty.gd "me") - and has not been for NOBODY_IN_SECONDS.
+	if shared() and over_for_nobody(delta, my_in or int(party.call("others_in")) > 0):
 		_end_run()
 		return
 	# THE CROWD FILLS AT A RATE, not all at once - a thousand at a stage's
@@ -1157,6 +1187,11 @@ func follow_line(numbers: Array) -> void:
 				# run over): the slimes born so far are the leader's to send.
 				if clock > 1.0 and party != null:
 					party.call("ask_everything")
+				# AND THE DOOR SHUTS (0.189.1): one who walks in late waits
+				# for the next run (0.97.1). Only a countdown seen here locked
+				# it - the line's "held" goes 1 to 0 - so a game that came in
+				# part-way kept its door open.
+				_set_door(false)
 			if absf(elapsed - clock) > 0.5:
 				elapsed = clock
 			if int(numbers[2]) != stage and int(numbers[2]) >= 1:

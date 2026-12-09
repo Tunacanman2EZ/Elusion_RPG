@@ -3215,7 +3215,10 @@ func _read_teleport(order) -> void:
 		# because it is usually right and it is what keeps a moved group looking
 		# arranged.
 		var body: CharacterBody2D = get_tree().get_first_node_in_group("player") as CharacterBody2D
-		var landing: Vector2 = SafeSpot.find(body, spot, 0)
+		# ONLY ON THIS AREA'S MAP (0.189.1): the body stands in the area it is
+		# leaving, so another area's spot was judged by this one's walls - and
+		# now its ground tiles. The issuer stood there; it is taken as given.
+		var landing: Vector2 = SafeSpot.find(body, spot, 0) if area == AreaRegistry.current_area_id() else spot
 		if landing == Vector2.INF:
 			# NOTHING CLEAR WITHIN THREE RINGS. Go anyway, to the spot we were
 			# given: refusing a staff teleport would strand somebody who was

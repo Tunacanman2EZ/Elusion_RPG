@@ -16193,6 +16193,67 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The Endless door is the line; Repair mends every wall; the Descent asks once and says its bars; no landing in the black (0.189.1)
+
+The owner: "team mate died in slimes and while i was still in it he walked
+through the door and the map reset" (with a video), then "yes lets fix
+those", and "instead of repair lowest wall in mages stand i need to make it
+repair all walls".
+- **What happened**: his partner had fallen; he stood pressed to the shut
+  door from inside. corridor_rect starts at the corridor walls' top (y 998,
+  for the swarm's keep_out) but the door's slab is at y 1014-1030 and a
+  player's origin is its feet, 8 px under its body - so pressed to it he
+  stood at about y 1022, "in the corridor". The leader counted nobody in and
+  ended the run at once; his partner then walked through and the new
+  countdown cleared the arena.
+- **The door is the line** (endlessrun.gd `on_floor()`, `door_foot()`): a
+  player is out only past the run door's origin (y 1030). corridor_rect is
+  unchanged for the swarm and the chest's arrow.
+- **A wait before the end** (`over_for_nobody()`, NOBODY_IN_SECONDS 2.0): a
+  party run ends only after nobody has been in for 2 s; anybody in puts the
+  wait back. The leader's own fall with nobody else in (knock_out()) still
+  ends it at once.
+- **A late joiner's door shuts** (follow_line(), RUNNING): a game that came
+  in part-way never saw the countdown's "held" go 1 to 0, so its door stayed
+  open. Now `_set_door(false)` locks it: one who walks in late waits for the
+  next run (0.97.1).
+- **Not done, noticed**: swarm.gd `on_floor()` still uses keep_out, so the
+  slimes neither chase nor touch a player standing in that strip by the door.
+- **Mage's Stand Repair** (magestand.gd `_repair()`): the gate and every
+  stretch short of its most mended PATCH_SHARE (30%) each, every breach
+  rebuilt (it was only the weakest). Card: "Mends every wall 30%".
+- Tests: `_test_repair_mends_every_wall()`,
+  `_test_the_endless_door_is_the_line()` (testrunner_14);
+  `_test_the_party_run()` (testrunner_8) now checks the run is still on
+  0.5 s after the last fall and over after NOBODY_IN_SECONDS.
+- **The Descent asks Ready on the way in only** (descentrun.gd _lobby(),
+  _end_run()); the owner: "at the end of the decent party menu popped up".
+  The Endless (0.176.4) and the Forge (0.176.6) were fixed before; the
+  Descent still put gate_open back to false after every run.
+- **Ward and Fury explained** (the owner: "we need a explanation for fury and
+  ward my player friend had no idea about it"): descentboons.gd WARD_WORDS
+  and FURY_WORDS, two new rows on the Ready panel (READY_KEYS "Ward",
+  "Fury"; it still fits 1280 x 720), and the same line under the bars while
+  the mouse is on one (descenthud.gd bar_help, bar_help_for()). Not a
+  tooltip: a control that shows one takes the click, and a click there is
+  an attack - the rows stay MOUSE_FILTER_IGNORE and the mouse's place is
+  read each paint().
+- `_test_the_descent_asks_once_and_says_its_bars()` (testrunner_14).
+- **No landing in the black** (safespot.gd `_on_ground_tiles()`); the
+  owner: "i teleported to player and i ended up in the black". Town has no
+  navmesh, so SafeSpot asked only the walls - and past the map's edge there
+  are none. With no navmesh, a spot must now be on the area's "ground"
+  layer and not its "water" one (the area: the body's nearest ancestor with
+  a "ground" TileMapLayer), as gmspawner.gd on_floor() since 0.173.1. Town's
+  spawn, bank, teleporter, smithy and shop all stand on ground, none on
+  water. Covers Go to (Presence._try_meet()), Bring here and every arriving
+  teleport.
+- characterhud.gd's arriving teleport runs SafeSpot only when it lands in
+  this area: the body stands in the area it is leaving, so another area's
+  spot was judged by this one's map. Another area's spot is taken as given.
+- `_test_no_landing_in_the_black()` (testrunner_14, its own SubViewport so
+  no other test's navigation or walls are in it).
+
 ### Time played, and the day the account was made (0.189.0)
 
 The owner: "what if players want to know when they created their acc how long

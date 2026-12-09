@@ -59,6 +59,11 @@ var ward_text: Label = null
 var fury_row: HBoxContainer = null
 var fury_bar: Control = null
 var fury_text: Label = null
+# WHAT THE BARS ARE (0.189.1; the owner: "we need a explanation for fury and
+# ward my player friend had no idea about it"): the line under them while the
+# mouse is on one (bar_help_for()). Not a tooltip - a control that shows one
+# takes the click under it, and a click there is a swing at the fight.
+var bar_help: Label = null
 var banner: Label = null
 var banner_line: Label = null
 var toast_label: Label = null
@@ -191,6 +196,11 @@ func _ready() -> void:
 	fury_row.add_child(fury_bar)
 	fury_text = _label("furytext", 13, FURY_ORANGE)
 	fury_row.add_child(fury_text)
+	bar_help = _label("barhelp", 13, HINT)
+	bar_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bar_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bar_help.visible = false
+	column.add_child(bar_help)
 	boon_line = HFlowContainer.new()
 	boon_line.name = "boons"
 	boon_line.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -212,6 +222,17 @@ func _ready() -> void:
 	add_child(result)
 	_build_pick()
 	paint()
+
+
+func bar_help_for(mouse: Vector2) -> String:
+	"""What the bar under the mouse is (Boons.WARD_WORDS, FURY_WORDS), or
+	"" when it is on neither. The rows are read where they are drawn - the
+	plate's layer has no camera, so the mouse's place on the screen is theirs."""
+	if ward_row != null and ward_row.is_visible_in_tree() and ward_row.get_global_rect().has_point(mouse):
+		return Boons.WARD_WORDS
+	if fury_row != null and fury_row.is_visible_in_tree() and fury_row.get_global_rect().has_point(mouse):
+		return Boons.FURY_WORDS
+	return ""
 
 
 func _label(id: String, size: int, colour: Color) -> Label:
@@ -337,6 +358,9 @@ func paint() -> void:
 	fury_row.visible = running and run.has_method("wears_axe") and bool(run.call("wears_axe"))
 	fury_text.text = "Q!" if Boons.fury_full() else "%d/%d" % [Boons.fury, Boons.FURY_NEEDS]
 	fury_bar.queue_redraw()
+	var help: String = bar_help_for(get_viewport().get_mouse_position() if is_inside_tree() else Vector2(-1, -1))
+	bar_help.text = help
+	bar_help.visible = help != ""
 	var taken: Array = []
 	for id in Boons.ORDER:
 		if Boons.level(id) > 0:

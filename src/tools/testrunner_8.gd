@@ -4194,10 +4194,14 @@ func _test_the_party_run() -> void:
 	# ---- nobody in: over ----
 	var c_fell: bool = bool((c[1] as Node).call("knock_out", c[3]))
 	_party_frames([b, c], 0.5)
-	check("when nobody is in the run is over, one result for the party and your own kills",
-		c_fell and int(run_b.get("state")) == 2 and int((c[1] as Node).get("state")) == 2
+	# NOT IN ONE FRAME (0.189.1, endlessrun.gd NOBODY_IN_SECONDS): nobody in
+	# for a moment is not over yet.
+	var still_on: bool = int(run_b.get("state")) == 1
+	_party_frames([b, c], preload("res://src/world/endless/endlessrun.gd").NOBODY_IN_SECONDS + 0.8)
+	check("when nobody is in the run is over - after NOBODY_IN_SECONDS, not at once - one result for the party and your own kills",
+		c_fell and still_on and int(run_b.get("state")) == 2 and int((c[1] as Node).get("state")) == 2
 		and str(run_b.call("result_line")).begins_with("The party lasted")
-		and str(run_b.call("result_line")).contains("yours"), [run_b.get("state"), run_b.call("result_line")])
+		and str(run_b.call("result_line")).contains("yours"), [still_on, run_b.get("state"), run_b.call("result_line")])
 
 	# ---- the wire, and the elites ----
 	var wire: Array = (load("res://src/world/endless/endlessparty.gd") as GDScript).batch_wire(7, 99, 30, 2,

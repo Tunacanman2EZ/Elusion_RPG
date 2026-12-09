@@ -42,6 +42,9 @@ const RINGS := 3
 # distance back is the only signal that the query point was really walkable.
 const NAV_TOLERANCE := 24.0
 
+# The Big Field's floor is kept once, off its layer: its tiles are asked here.
+const GroundChunks := preload("res://src/world/groundchunks.gd")
+
 
 static func find(body: CharacterBody2D, anchor: Vector2, start_ring: int = 0) -> Vector2:
 	"""A clear spot at or near `anchor`, or Vector2.INF if there is not one.
@@ -85,16 +88,40 @@ static func _is_clear(body: CharacterBody2D, point: Vector2) -> bool:
 
 static func _on_navigable_ground(body: CharacterBody2D, point: Vector2) -> bool:
 	# NO NAVMESH IN THIS SCENE: not a failure, and not a reason to refuse. The
-	# physics half below still applies, and it is the one that works in town.
+	# physics half below still applies.
 	var map: RID = body.get_world_2d().get_navigation_map()
 	if not map.is_valid() or NavigationServer2D.map_get_regions(map).is_empty():
-		return true
+		return _on_ground_tiles(body, point)
 
 	# map_get_closest_point() always returns a point, so it can never say "no".
 	# The DISTANCE is the answer: a query that was already on the mesh comes
 	# back where it started, and one out in the void comes back at the edge.
 	var nearest: Vector2 = NavigationServer2D.map_get_closest_point(map, point)
 	return nearest.distance_to(point) <= NAV_TOLERANCE
+
+
+# THE GROUND TILES, WHERE THERE IS NO NAVMESH (0.189.1; the owner: "i
+# teleported to player and i ended up in the black"). Town has no navigation,
+# so only the physics half ran there - and the black past the map's edge has
+# no walls, so it read as clear. Now a spot must be on a tile of the area's
+# "ground" layer and not on its "water" one, as the GM panel's Spawn has asked
+# since 0.173.1 (gmspawner.gd on_floor()). The area is the nearest of the
+# body's ancestors with a "ground" TileMapLayer; none, and nothing is refused.
+static func _on_ground_tiles(body: Node, point: Vector2) -> bool:
+	var ground: TileMapLayer = null
+	var water: TileMapLayer = null
+	var at: Node = body.get_parent()
+	while at != null:
+		ground = at.get_node_or_null(^"ground") as TileMapLayer
+		if ground != null:
+			water = at.get_node_or_null(^"water") as TileMapLayer
+			break
+		at = at.get_parent()
+	if ground == null:
+		return true
+	if GroundChunks.source_at(ground, ground.local_to_map(ground.to_local(point))) == -1:
+		return false
+	return water == null or GroundChunks.source_at(water, water.local_to_map(water.to_local(point))) == -1
 
 
 static func _nothing_in_the_way(body: CharacterBody2D, point: Vector2) -> bool:

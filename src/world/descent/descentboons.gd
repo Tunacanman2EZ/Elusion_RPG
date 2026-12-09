@@ -145,6 +145,12 @@ const MAGNET_SPEED := 55.0
 const RICOCHET_REACH := 140.0
 # Axe Fury: kills to fill it.
 const FURY_NEEDS := 15
+# WHAT THE TWO BARS ARE (0.189.1; the owner: "we need a explanation for fury
+# and ward my player friend had no idea about it"): one line each, on the
+# Ready panel (descentrun.gd READY_LINES) and under the bars while the mouse
+# is on them (descenthud.gd). The Fury's number is FURY_NEEDS'.
+const WARD_WORDS := "A gold shield on your health: hits take it first; clear a room to refill it."
+const FURY_WORDS := "Double Axe only: each kill fills it. At 15, press Q for a giant spinning axe."
 const BULWARK_STEP := 0.15
 # Thorns: half a swing a level, to every monster this near, at most this often.
 const THORNS_SHARE := 0.5

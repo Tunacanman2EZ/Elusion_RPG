@@ -138,17 +138,22 @@ const PartyScript := preload("res://src/world/descent/descentparty.gd")
 # opens only once all are ready"). Waiting, the panel is up and both doors
 # shut; Start alone, or everyone here Ready (descentparty.gd ready_of(), the
 # fifth number of each "me"), opens the gate (gate_open): the panel goes and
-# the doors open as they did. After a run, it asks again. `asks_ready` false
-# is the suite's way to play as before.
+# the doors open as they did. ONLY ON THE WAY IN (0.189.1): it asked again
+# after every run - the owner, "at the end of the decent party menu popped up",
+# as the Endless's (0.176.4) and the Forge's (0.176.6) did before theirs were
+# fixed. The gate stays open; to go again, walk through a door. `asks_ready`
+# false is the suite's way to play as before.
 const ReadyPanel := preload("res://src/ui/minigames/readypanel.gd")
 const READY_SUBTITLE := "Room by room down a crypt - seven floors, each with its keeper."
-const READY_KEYS := ["Rooms", "Doors", "Upgrades", "Floors", "Danger", "A fall", "Start"]
+const READY_KEYS := ["Rooms", "Doors", "Upgrades", "Floors", "Danger", "Ward", "Fury", "A fall", "Start"]
 const READY_LINES := [
 	"The doors shut and a pack comes at you - clear it to go on.",
 	"Each door says what the next room holds: an upgrade, gold or an elite.",
 	"Pick one of three cards - each lasts the whole run.",
 	"Four rooms, then the floor's keeper. Seven floors, each its own land.",
 	"Deeper floors throw their keeper's hazards - and two keepers from the fourth.",
+	Boons.WARD_WORDS,
+	Boons.FURY_WORDS,
 	"A fall puts you out - the party fights on while anyone stands.",
 	"Then walk through either door to begin.",
 ]
@@ -1793,12 +1798,12 @@ func open_gate() -> void:
 
 
 func _lobby() -> void:
-	"""Waiting: the panel up and the doors shut until the gate opens;
-	anything else, and the next wait asks again."""
+	"""Waiting: the panel up and the doors shut until the gate opens. Once
+	open it stays open (0.189.1): a run, and the wait after it, never put the
+	panel back - only arriving does."""
 	if ready_panel == null:
 		return
 	if state != State.WAITING:
-		gate_open = false
 		_gated_doors = -1
 		ready_panel.set("said_ready", false)
 		ready_panel.visible = false
@@ -1939,7 +1944,7 @@ func _end_run(won: bool) -> void:
 	state = State.WAITING
 	room = 0
 	room_kind = ""
-	gate_open = false
+	# THE GATE STAYS OPEN (0.189.1, ONLY ON THE WAY IN): the doors open again.
 	_set_doors(gate_is_open(), "begin", "begin")
 	if hud != null:
 		hud.call("hide_pick")
