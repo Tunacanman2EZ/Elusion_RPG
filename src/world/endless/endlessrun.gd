@@ -273,6 +273,8 @@ func _ready() -> void:
 		swarm.set("step_seconds", 1.0 / SwarmScript.PHONE_STEPS_PER_SECOND)
 		swarm.set("stand_slack", SwarmScript.PHONE_STAND_SLACK)
 	(swarm.get("keep_out") as Array).append(corridor_rect)
+	# And a player against the door from inside is on its floor (0.189.2).
+	swarm.set("door_line", door_foot())
 	# Drawn in front of the back wall they stand before (0.96.0, swarm.gd
 	# PICTURE_TOP): its foot is BACK_WALL_GAP over the floor's top.
 	swarm.call("draw_in_front_of", arena_rect.position.y - BACK_WALL_GAP)

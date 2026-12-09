@@ -367,6 +367,13 @@ const LAVA_PACK := 12.0
 # Floor it may stand on, and rectangles it must stay out of (the corridor).
 var arena: Rect2 = Rect2(0, 0, 1024, 768)
 var keep_out: Array[Rect2] = []
+# AGAINST THE DOOR FROM INSIDE (0.189.2; the owner: "lets fix the arena").
+# The corridor's rect starts at its walls' top, in front of the run's door, so
+# a player pushed up against the shut door from inside stood in it: off the
+# crowd's floor, chased by nothing and bitten by nothing. A player short of
+# this line (the door's foot, endlessrun.gd door_foot()) is on the floor;
+# -INF, as the suite's swarms have it, and the corridor is all off it.
+var door_line: float = -INF
 
 # What the run sets as it goes (endlessrun.gd).
 var element: int = Element.Type.LIGHT
@@ -1130,15 +1137,23 @@ func frames_before_due(frame: float) -> int:
 
 func on_floor(at: Vector2) -> bool:
 	"""Whether a player standing at `at` is on the crowd's floor: within
-	FLOOR_SLACK of the arena, and not in the corridor."""
-	return arena.grow(FLOOR_SLACK).has_point(at) and not _kept_out(at)
+	FLOOR_SLACK of the arena, and not in the corridor - or in it, short of
+	the door (door_line)."""
+	return arena.grow(FLOOR_SLACK).has_point(at) and (at.y < door_line or not _kept_out(at))
 
 
 func floor_point(at: Vector2) -> Vector2:
 	"""The nearest point to `at` that a slime may stand on: what the crowd
-	goes for, and touches."""
-	return Vector2(clampf(at.x, arena.position.x + SIDE_EDGE, arena.end.x - SIDE_EDGE),
+	goes for, and touches. A player against the door from inside (door_line)
+	stands in the corridor's rect: the point is in front of it, where a
+	slime may stand."""
+	var point := Vector2(clampf(at.x, arena.position.x + SIDE_EDGE, arena.end.x - SIDE_EDGE),
 		clampf(at.y, arena.position.y + EDGE, arena.end.y - EDGE))
+	if point.y < door_line:
+		for rect in keep_out:
+			if rect.has_point(point):
+				point.y = minf(point.y, rect.position.y - EDGE)
+	return point
 
 
 func touch_effect_on(player: Node, hit: int) -> bool:

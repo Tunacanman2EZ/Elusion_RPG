@@ -16193,6 +16193,20 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The slimes come to the door too (0.189.2)
+
+The owner: "lets fix the arena". Since 0.189.1 a player pushed up against
+the Endless's shut door from inside counts as in the run - but the swarm
+kept its own rule: the corridor's rect (from its walls' top, in front of the
+door) was off its floor, so in that strip nothing chased or bit them.
+- swarm.gd `door_line` (the run sets it to `door_foot()`, endlessrun.gd
+  _ready()): `on_floor()` counts a player in the corridor's rect but short
+  of the door as on the floor, and `floor_point()` puts their point in front
+  of the rect (its top - EDGE), where a slime may stand - within BITE of
+  the front rank. A swarm with no door_line (-INF, the suite's) keeps the
+  old rule.
+- Checked in `_test_the_endless_door_is_the_line()` (testrunner_14).
+
 ### The Endless door is the line; Repair mends every wall; the Descent asks once and says its bars; no landing in the black (0.189.1)
 
 The owner: "team mate died in slimes and while i was still in it he walked
@@ -16217,8 +16231,7 @@ repair all walls".
   in part-way never saw the countdown's "held" go 1 to 0, so its door stayed
   open. Now `_set_door(false)` locks it: one who walks in late waits for the
   next run (0.97.1).
-- **Not done, noticed**: swarm.gd `on_floor()` still uses keep_out, so the
-  slimes neither chase nor touch a player standing in that strip by the door.
+- **Noticed, fixed in 0.189.2**: the slimes ignored that strip by the door.
 - **Mage's Stand Repair** (magestand.gd `_repair()`): the gate and every
   stretch short of its most mended PATCH_SHARE (30%) each, every breach
   rebuilt (it was only the weakest). Card: "Mends every wall 30%".

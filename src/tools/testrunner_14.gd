@@ -4044,6 +4044,17 @@ func _test_the_endless_door_is_the_line() -> void:
 	check("  past the door's foot is out: the corridor, and where a fall wakes you",
 		not bool(run.call("on_floor", Vector2(door_at.x, door_at.y + 24.0))) and not bool(run.call("on_floor", wake))
 		and float(run.call("door_foot")) == door_at.y)
+	# ---- the slimes see it too (the owner: "lets fix the arena") ------------------
+	const SwarmScript := preload("res://src/world/endless/swarm.gd")
+	var crowd: Node = run.get("swarm")
+	var aim: Vector2 = crowd.call("floor_point", pressed)
+	var front_rank := Vector2(pressed.x, corridor.position.y - 0.5)
+	check("the slimes count a player against the door from inside on their floor, and come for a point in front of the corridor - near enough to bite",
+		float(crowd.get("door_line")) == door_at.y and bool(crowd.call("on_floor", pressed))
+		and not corridor.has_point(aim) and aim.distance_to(front_rank) <= SwarmScript.BITE,
+		[crowd.get("door_line"), aim])
+	check("  past the door they still do not",
+		not bool(crowd.call("on_floor", Vector2(door_at.x, door_at.y + 24.0))) and not bool(crowd.call("on_floor", wake)))
 	# ---- the wait before a party run ends -----------------------------------------
 	run.set("_grace_left", 0.0)
 	var ended_at: float = -1.0
