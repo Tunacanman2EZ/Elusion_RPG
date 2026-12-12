@@ -16193,6 +16193,39 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The difficulty dials: more of each placed monster, and tougher (0.192.0)
+
+The owner: "i dont think they are tests anymore i think i should be able to
+increase difficulty freely and make the tests into real enemies so i do not
+have to place many enemies i could place 1 and get the same result by upping
+to desired difficulty". Server first (API CLAUDE.md "The difficulty dials").
+- **GM panel > Difficulty** (dialtab.gd, the ninth tab; the tab grid is five
+  to a row, h_separation 3, so the panel stays 368 wide): for each area with
+  placed monsters, More (1x to the area's top) and Tougher (0% to 300%),
+  Save sends each area changed to POST /api/server/world/dials. The top is
+  what a game draws (640 // placed, 16 at most): the Field and the town fight
+  go to 16x, the Big Field (536 placed) cannot go up - its More is locked,
+  Tougher still works. Bosses are never multiplied.
+- **Lands** (lands.gd) reads "dials" and "now" from the poll's world
+  whatever stirs: more_for(area), tougher_for(area), tougher_here(),
+  dial_waiting(). A dial is acted on DIAL_SETTLE_SECONDS (15) after it
+  changed ("since"), so the server's books have heard it first; the poll
+  that finds one settled emits `changed` (acting_dials()).
+- **More** (swell.gd): the Swell now runs in every area. want_for() is the
+  bigger of a stir's swell (Big Field, the stirring land) and the dial (any
+  placed monster but a boss - the census marks bosses). Same "#swell<n>"
+  mark, so the books judge them as a swell's. With no navigation (town) a
+  spot must be on a ground tile, not water (SafeSpot._on_ground_tiles()).
+- **Tougher** (baseenemy.gd): born with tougher_here() times its health
+  (after a stir's raise; `tough_times`), raised - never lowered - when the
+  area is turned up while it stands (raise_for_tougher(), "mh" to the books,
+  a boss's _unscaled_max too). Player.damage_taken() multiplies a hit by
+  Lands.tougher_here().
+- `_test_the_difficulty_dials()` (testrunner_14): the poll's dials and the
+  settle wait, 3x in a stand-in Field (none of the boss), back to 1x,
+  100% then 200% tougher on a standing sprite, the tab's rows and Save. The
+  GM panel tests now expect nine tabs, five to a row.
+
 ### Gold per kill, bag colours, no stuck bag, landing by the portal (0.191.0)
 
 Lord, a player, on Discord: gold per kill ("It feels like a chore to pick it

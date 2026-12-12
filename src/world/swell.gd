@@ -33,6 +33,15 @@
 # THE STIR ENDS (or moves on, or the size comes down): each one too many goes
 # once it is out of a fight (not `engaged`), so nobody's target vanishes
 # mid-swing. Checked every CHECK_SECONDS.
+#
+# THE DIFFICULTY DIALS (0.192.0; the owner: "make the tests into real enemies
+# so i do not have to place many enemies i could place 1 and get the same
+# result by upping to desired difficulty"): the same, in ANY area, for every
+# placed monster that is not a boss - the owner's "more" for the area
+# (Lands.more_for(), GM panel > World > Difficulty), whatever stirs. Where a
+# stir's swell and the dial both reach a monster, the bigger stands, never
+# both. The server takes them as on the map by the dial's rule
+# (combatbook.py _judge_swell()) and its kill ceiling counts them.
 extends Node
 
 const NODE_NAME := "swell"
@@ -61,6 +70,7 @@ const Targets := preload("res://src/shared/targets.gd")
 # monster's own, when set.
 var land_now: Callable = Callable()
 var size_now: Callable = Callable()
+var more_now: Callable = Callable()
 var authority_now: Callable = Callable()
 var wait_override: float = -1.0
 
@@ -105,7 +115,30 @@ func _exit_tree() -> void:
 
 
 func applies() -> bool:
-	return _area != null and _area.scene_file_path == AREA
+	"""Every area: a stir swells the Big Field's, a dial any area's."""
+	return _area != null and _area.scene_file_path != ""
+
+
+func area_id() -> String:
+	"""The server's name for this area: its scene's file name."""
+	return _area.scene_file_path.get_file().get_basename() if _area != null else ""
+
+
+func more() -> int:
+	"""The owner's dial for this area: how many of each placed monster that is
+	not a boss, 1 (none added) up to Lands.MORE_MOST."""
+	var n: int = int(more_now.call()) if more_now.is_valid() else Lands.more_for(area_id())
+	return clampi(n, 1, Lands.MORE_MOST)
+
+
+func want_for(source: Dictionary, stirring: int) -> int:
+	"""How many of this placed monster stand at its place: the stir's size for
+	the stirring land's in the Big Field, the dial's for any but a boss - the
+	bigger of the two."""
+	var stirred: int = size() if stirring != 0 and _area.scene_file_path == AREA \
+		and int(source.get("element", 0)) == stirring else 1
+	var dialled: int = 1 if bool(source.get("boss", false)) else more()
+	return maxi(stirred, dialled)
 
 
 func land() -> int:
@@ -143,7 +176,6 @@ func check() -> void:
 			return
 	_adopt()
 	var stirring: int = land()
-	var want: int = size() if stirring != 0 else 1
 	# TOO MANY: the stir over, another land's, or the size come down.
 	# FREED HERE, BUILD_MS A FRAME (0.135.3), as they are built: queued, every
 	# one of a land's went in one frame at the end of a stir (stresscrowd.gd,
@@ -157,7 +189,7 @@ func check() -> void:
 			_copies.erase(key)
 			continue
 		var source: Dictionary = _sources[int(entry["source"])] if int(entry["source"]) < _sources.size() else {}
-		if int(source.get("element", 0)) == stirring and int(entry["n"]) < want:
+		if not source.is_empty() and int(entry["n"]) < want_for(source, stirring):
 			continue
 		var node: Node = instance_from_id(int(entry["id"])) as Node
 		if node != null and not bool(node.get("engaged")) and not bool(node.get("_dying")):
@@ -170,32 +202,34 @@ func check() -> void:
 					return
 				freeing = Time.get_ticks_usec()
 	# TOO FEW: one at each place, unless it was killed and its wait is not up.
-	if want > 1:
-		var spots: Array[Vector2] = _player_spots()
-		var started: int = Time.get_ticks_usec()
-		var now_ms: int = Time.get_ticks_msec()
-		for i in _sources.size():
-			var source: Dictionary = _sources[i]
-			if int(source["element"]) != stirring:
+	var spots: Array[Vector2] = []
+	var started: int = Time.get_ticks_usec()
+	var now_ms: int = Time.get_ticks_msec()
+	for i in _sources.size():
+		var source: Dictionary = _sources[i]
+		var want: int = want_for(source, stirring)
+		if want <= 1:
+			continue
+		if spots.is_empty():
+			spots = _player_spots()
+		for n in range(1, want):
+			var key: String = "%s%s%d" % [source["origin"], MARK, n]
+			if _copies.has(key) or int(_back_at.get(key, 0)) > now_ms:
 				continue
-			for n in range(1, want):
-				var key: String = "%s%s%d" % [source["origin"], MARK, n]
-				if _copies.has(key) or int(_back_at.get(key, 0)) > now_ms:
-					continue
-				_build(i, n, key, spots)
-				if Time.get_ticks_usec() - started >= int(BUILD_MS * 1000.0):
-					await get_tree().process_frame
-					if not is_instance_valid(self) or not is_inside_tree() or not _has_authority():
-						_busy = false
-						return
-					spots = _player_spots()
-					started = Time.get_ticks_usec()
+			_build(i, n, key, spots)
+			if Time.get_ticks_usec() - started >= int(BUILD_MS * 1000.0):
+				await get_tree().process_frame
+				if not is_instance_valid(self) or not is_inside_tree() or not _has_authority():
+					_busy = false
+					return
+				spots = _player_spots()
+				started = Time.get_ticks_usec()
 	_busy = false
 
 
 func _take_census() -> void:
-	"""The Big Field's authored monsters, once, as they stand before anything
-	has died: what each swells into, and where. Waits for the navigation, which
+	"""The area's authored monsters, once, as they stand before anything has
+	died: what each swells into, and where. Waits for the navigation, which
 	says what is floor."""
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -222,8 +256,12 @@ func _take_census() -> void:
 			origin = str(root.get_path_to(enemy))
 		var element: int = int(enemy.call("current_element"))
 		var packed: PackedScene = load(enemy.scene_file_path) as PackedScene
-		if origin == "" or packed == null or element < Element.Type.DARK or element > Element.Type.WATER:
+		if origin == "" or packed == null:
 			continue
+		# A BOSS IS NEVER DIALLED (0.192.0): a boss room stays one boss. Any
+		# land may stir it (want_for() reads the element).
+		var data: Resource = enemy.get("enemy_data") as Resource
+		var boss: bool = enemy is BossEnemy or (data != null and bool(data.get("slots_are_gear")))
 		var wait: float = RESPAWN_FALLBACK
 		if respawner != null and respawner.has_method("respawn_time_for"):
 			wait = float(respawner.call("respawn_time_for", enemy))
@@ -236,6 +274,7 @@ func _take_census() -> void:
 			"name": str(enemy.name),
 			"origin": origin,
 			"element": element,
+			"boss": boss,
 			"map": map,
 			"world": (_area as Node2D).get_world_2d() if _area is Node2D else null,
 			"arrivals": arrivals,
@@ -358,10 +397,14 @@ func _spot_near(entry: Dictionary) -> Variant:
 	var map: RID = entry["map"]
 	for attempt in 8:
 		var spot: Vector2 = home + Vector2.from_angle(randf() * TAU) * randf_range(SPREAD_MIN, SPREAD_MAX)
-		if map.is_valid():
+		if map.is_valid() and not NavigationServer2D.map_get_regions(map).is_empty():
 			var floor_at: Vector2 = NavigationServer2D.map_get_closest_point(map, spot)
 			if floor_at.distance_to(spot) > 1.5:
 				continue
+		# NO NAVIGATION (town, 0.192.0): on a ground tile and not water, as a
+		# teleport's landing is (SafeSpot).
+		elif entry.get("parent") is Node and not SafeSpot._on_ground_tiles(entry["parent"], spot):
+			continue
 		var world: World2D = entry.get("world") as World2D
 		if world != null:
 			var query := PhysicsRayQueryParameters2D.create(home, spot, WALL_MASK)

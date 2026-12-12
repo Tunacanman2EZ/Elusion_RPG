@@ -4420,8 +4420,9 @@ func _test_the_gm_panel_tidied_and_live() -> void:
 	var buttons: Array = gm.get("tab_buttons")
 	var grid: GridContainer = gm.find_child("tabbuttons", true, false) as GridContainer
 	var titles: Array = buttons.map(func(b: Button) -> String: return b.text)
-	check("every tab is a button, four to a row, where the strip that showed four of seven was",
-		not tabs.tabs_visible and grid != null and grid.columns == 4 and titles == ["Account", "Testing", "Server", "World", "Events", "Economy", "Health", "Guilds"]
+	# FIVE TO A ROW since the ninth, Difficulty (0.192.0): still two rows.
+	check("every tab is a button, five to a row, where the strip that showed four of seven was",
+		not tabs.tabs_visible and grid != null and grid.columns == 5 and titles == ["Account", "Testing", "Server", "World", "Events", "Economy", "Health", "Guilds", "Difficulty"]
 		and grid.get_index() == gm.get_node("%tabsscroll").get_index() - 1, titles)
 	(buttons[5] as Button).pressed.emit()
 	check("  a button picks its tab and is lit", tabs.current_tab == 5 and (buttons[5] as Button).button_pressed

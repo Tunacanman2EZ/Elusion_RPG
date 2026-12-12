@@ -3393,9 +3393,11 @@ func damage_taken(amount: int, element: int = Element.Type.NONE) -> int:
 		float(GameConstants.RESIST_CAP))
 	var resisted: float = resist_percent / 100.0
 	# EVERY HIT AT HALF (0.93.6, PlayerStats.HIT_TAKEN): the owner's "take
-	# more hits". And THE FORGE'S FIRE (0.121.0, minigame_hit_scale()).
+	# more hits". And THE FORGE'S FIRE (0.121.0, minigame_hit_scale()). And
+	# THE DIFFICULTY DIALS (0.192.0): an area the owner made tougher hits that
+	# much harder (Lands.tougher_here(), 1 for none).
 	var landing: float = float(amount) * Lands.hit_scale(element) * effects_damage_scale() * PlayerStats.HIT_TAKEN \
-		* minigame_hit_scale(element)
+		* minigame_hit_scale(element) * Lands.tougher_here()
 	return maxi(1, int(landing * (1.0 - reduction) * (1.0 - armour) * (1.0 - resisted)))
 
 

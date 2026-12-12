@@ -4535,3 +4535,146 @@ func _test_town_arrivals_land_by_the_portal() -> void:
 		and script.arrival_spot(start, by_portal, null) == start.global_position
 		and script.arrival_spot(start, null, veteran) == start.global_position)
 	town.free()
+
+
+# =============================================================================
+# THE DIFFICULTY DIALS (0.192.0)
+# =============================================================================
+# The owner: "i should be able to increase difficulty freely and make the tests
+# into real enemies so i do not have to place many enemies i could place 1 and
+# get the same result by upping to desired difficulty".
+const _DialTab := preload("res://src/ui/owner/dialtab.gd")
+
+
+func _test_the_difficulty_dials() -> void:
+	section("THE DIFFICULTY DIALS (0.192.0): more of each placed monster, and tougher ones, an area at a time")
+	const SwellScript := preload("res://src/world/swell.gd")
+	var now: int = int(Time.get_unix_time_from_system())
+	# ---- what the server says ----
+	Lands.apply({"element": 0, "now": now, "dials": {"field": {"more": 4, "tougher": 50, "since": now - 100},
+		"elusion": {"more": 99, "tougher": 999, "since": now - 100}, "town": {"more": 3, "tougher": 0, "since": now},
+		"junk": "lots"}})
+	check("the poll's dials, acted on once settled: the Field 4x and half again as tough; too much held to 16x and 300%",
+		Lands.more_for("field") == 4 and is_equal_approx(Lands.tougher_for("field"), 1.5)
+		and Lands.more_for("elusion") == 16 and is_equal_approx(Lands.tougher_for("elusion"), 4.0)
+		and Lands.more_for("bigfield") == 1 and is_equal_approx(Lands.tougher_for("bigfield"), 1.0),
+		[Lands.dials])
+	check("  one just changed waits until the server's books have heard it (%d s)" % Lands.DIAL_SETTLE_SECONDS,
+		Lands.more_for("town") == 1 and Lands.dial_waiting("town") > 0 and Lands.dials.has("town"))
+	var heard: Array = [0]
+	var on_change := func() -> void: heard[0] += 1
+	Lands.changed.connect(on_change)
+	Lands.apply({"element": 0, "now": now + Lands.DIAL_SETTLE_SECONDS + 1, "dials": {
+		"field": {"more": 4, "tougher": 50, "since": now - 100}, "elusion": {"more": 99, "tougher": 999, "since": now - 100},
+		"town": {"more": 3, "tougher": 0, "since": now}}})
+	Lands.changed.disconnect(on_change)
+	check("  and the poll that finds it settled says so (Lands.changed), so standing monsters act on it",
+		heard[0] == 1 and Lands.more_for("town") == 3, [heard[0], Lands.more_for("town")])
+	Lands.clear()
+	check("  logged out: none", Lands.dials.is_empty() and Lands.more_for("field") == 1)
+
+	# ---- more of each, in any area ----
+	var area := Node2D.new()
+	area.scene_file_path = "res://scene/field.tscn"
+	add_child(area)
+	var floor_region := NavigationRegion2D.new()
+	var floor_shape := NavigationPolygon.new()
+	floor_shape.vertices = PackedVector2Array([Vector2(0, 0), Vector2(1400, 0), Vector2(1400, 900), Vector2(0, 900)])
+	floor_shape.add_polygon(PackedInt32Array([0, 1, 2, 3]))
+	floor_region.navigation_polygon = floor_shape
+	area.add_child(floor_region)
+	var holder := Node2D.new()
+	holder.name = "enemies"
+	area.add_child(holder)
+	var placed := {"fire": ["res://scene/enemy/firesprite.tscn", Vector2(300, 400)],
+		"water": ["res://scene/enemy/watersprite.tscn", Vector2(700, 400)],
+		"boss": ["res://scene/enemy/lightboss.tscn", Vector2(1100, 400)]}
+	for key in placed:
+		var one: Node2D = (load(placed[key][0]) as PackedScene).instantiate() as Node2D
+		one.position = placed[key][1]
+		one.set_meta(&"net_origin", "ysortworld/enemies/%s_001" % key)
+		holder.add_child(one)
+	var dial: Array = [3]
+	var swell: Node = SwellScript.add_to(area)
+	swell.set("land_now", func() -> int: return 0)
+	swell.set("more_now", func() -> int: return dial[0])
+	swell.set("authority_now", func() -> bool: return true)
+	swell.set("wait_override", 0.2)
+	(swell.get("_timer") as Timer).stop()
+	var nav_map: RID = area.get_world_2d().navigation_map
+	for i in 120:
+		if NavigationServer2D.map_get_closest_point(nav_map, Vector2(330, 400)).distance_to(Vector2(330, 400)) < 1.0:
+			break
+		await get_tree().physics_frame
+	await swell.call("check")
+	await get_tree().process_frame
+	var origins: Array = []
+	for e in holder.get_children():
+		if SwellScript.is_swell(e) and not e.is_queued_for_deletion():
+			origins.append(str(e.get_meta(&"net_origin", "")))
+	origins.sort()
+	check("the Field at 3x, nothing stirring: two more of each placed monster beside it - and none of the boss",
+		origins == ["ysortworld/enemies/fire_001#swell1", "ysortworld/enemies/fire_001#swell2",
+			"ysortworld/enemies/water_001#swell1", "ysortworld/enemies/water_001#swell2"], origins)
+	dial[0] = 1
+	await swell.call("check")
+	await get_tree().process_frame
+	check("  turned back to 1x: they go once out of a fight", int(swell.call("copy_count")) == 0,
+		swell.call("copy_count"))
+	area.queue_free()
+	await get_tree().process_frame
+
+	# ---- tougher ----
+	var here: String = AreaRegistry.current_area_id()
+	Lands.apply({"element": 0, "now": now, "dials": {here: {"more": 1, "tougher": 100, "since": now - 100}}})
+	var sprite: Node2D = (load("res://scene/enemy/firesprite.tscn") as PackedScene).instantiate() as Node2D
+	sprite.position = Vector2(-5000, -5000)
+	add_child(sprite)
+	await get_tree().process_frame
+	var catalogue: int = int((sprite.get("enemy_data") as Resource).get("max_hp"))
+	var born: int = int(sprite.get("max_hp"))
+	sprite.set("hp", born - 10)
+	Lands.apply({"element": 0, "now": now, "dials": {here: {"more": 1, "tougher": 200, "since": now - 100}}})
+	check("100% tougher here: born with twice its health; turned up to 200% while it stands, three times - the damage it took kept",
+		born == catalogue * 2 and int(sprite.get("max_hp")) == catalogue * 3 and int(sprite.get("hp")) == catalogue * 3 - 10,
+		[catalogue, born, sprite.get("max_hp"), sprite.get("hp")])
+	Lands.apply({"element": 0, "now": now, "dials": {}})
+	check("  turned down: never lowered while it stands (the server's books count what it was told)",
+		int(sprite.get("max_hp")) == catalogue * 3)
+	sprite.queue_free()
+	Lands.clear()
+	check("  and its hits on a player land that much harder (Player.damage_taken())",
+		_func_body(_code_src("res://src/characters/player.gd"), "func damage_taken(").contains("Lands.tougher_here()"))
+
+	# ---- the GM panel's Difficulty tab ----
+	var tab: VBoxContainer = _DialTab.new()
+	add_child(tab)
+	var server := {"dials": [{"area": "bigfield", "placed": 536, "top": 1, "more": 1, "tougher": 0},
+		{"area": "field", "placed": 27, "top": 16, "more": 1, "tougher": 0}], "dial_limits": {"drawn": 640}}
+	var sent: Array = []
+	tab.set("fetch", func(_path: String) -> Dictionary: return {"ok": true, "status": 200, "data": server})
+	var fake_send := func(path: String, body: Dictionary) -> Dictionary:
+		sent.append([path, body])
+		var after: Dictionary = server.duplicate(true)
+		for row in after["dials"]:
+			if row["area"] == body["area"]:
+				row["more"] = body["more"]
+				row["tougher"] = body["tougher"]
+		return {"ok": true, "status": 200, "data": after}
+	tab.set("send", fake_send)
+	await tab.call("refresh")
+	var rows: Dictionary = tab.get("rows")
+	check("the Difficulty tab: a row for each area, the Big Field's More shut (no room), the Field's up to 16x",
+		rows.size() == 2 and not (rows["bigfield"]["more"] as SpinBox).editable
+		and (rows["field"]["more"] as SpinBox).editable and int((rows["field"]["more"] as SpinBox).max_value) == 16,
+		rows.keys())
+	(rows["field"]["more"] as SpinBox).value = 8
+	(rows["field"]["tougher"] as SpinBox).value = 50
+	await tab.call("save")
+	check("  Save sends the area that changed, and says so",
+		sent == [[_DialTab.SET_PATH, {"area": "field", "more": 8, "tougher": 50}]]
+		and str((tab.get("say_label") as Label).text).begins_with("Saved: Field 8x, 50% tougher."),
+		[sent, (tab.get("say_label") as Label).text])
+	tab.queue_free()
+	await get_tree().process_frame
+	print("  the difficulty dials: done")

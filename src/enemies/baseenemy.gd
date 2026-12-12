@@ -427,6 +427,10 @@ var _threat_ring: ThreatRing = null
 # once, and never lowered: see raise_for_stir().
 var _stir_glow: StirGlow = null
 var stir_raised: bool = false
+# THE DIFFICULTY DIALS (0.192.0): how many times the health the owner's
+# "tougher" for this area has given it - at birth, and raised (never lowered)
+# when it is turned up while it stands: see raise_for_tougher().
+var tough_times: float = 1.0
 # WHO THIS MONSTER IS AFTER. A Node2D, not a CharacterBody2D, since 0.7.0: on
 # the game that runs an area's shared monsters it may be another player's
 # RemotePlayer picture (see targets.gd), which is drawn, not simulated. Anything
@@ -521,6 +525,11 @@ func _ready() -> void:
 	if stirred_max > max_hp:
 		max_hp = stirred_max
 		stir_raised = true
+	# BORN IN AN AREA THE OWNER MADE TOUGHER (0.192.0): more again.
+	var tough: float = Lands.tougher_here()
+	if tough > 1.0 and not ghost:
+		max_hp = roundi(float(max_hp) * tough)
+		tough_times = tough
 
 	hp = max_hp
 	# A picture only (examplewarm.gd) is in no group: nothing counts it, aims
@@ -562,8 +571,10 @@ func _ready() -> void:
 	_threat_ring = ThreatRing.on(self)
 	# And under it, the stirring land's glow - hidden until its land stirs.
 	_stir_glow = StirGlow.on(self)
-	# A stir that begins while this monster stands raises its health then.
+	# A stir that begins while this monster stands raises its health then,
+	# and so does its area turned tougher (0.192.0).
 	Lands.changed.connect(raise_for_stir)
+	Lands.changed.connect(raise_for_tougher)
 
 	play_idle_animation("down")
 
@@ -2966,6 +2977,33 @@ func raise_for_stir() -> void:
 	# AND THE SERVER COUNTS IT (0.87.0): it owns this monster's health now, so
 	# a raise it never heard of would end the monster a third early. Only the
 	# game running it says so; every copy raises itself.
+	if _net_sync != null and not net_mirror:
+		_net_sync.leader_event(self, {"k": "mh", "mh": max_hp, "hp": hp})
+
+
+func raise_for_tougher() -> void:
+	"""THE DIFFICULTY DIALS (0.192.0): its area turned tougher while it stands -
+	its maximum and what it has left raised by the difference, once for each
+	turn up. NEVER LOWERED, as a stir's raise is not (raise_for_stir()): the
+	books count a death at the health the leader says it has."""
+	if _death_resolved or hp <= 0 or is_warm_ghost():
+		return
+	var want: float = Lands.tougher_here()
+	if want <= tough_times + 0.001:
+		return
+	var ratio: float = want / tough_times
+	tough_times = want
+	var new_max: int = roundi(float(max_hp) * ratio)
+	if new_max <= max_hp:
+		return
+	hp += new_max - max_hp
+	max_hp = new_max
+	# A boss scaled by its fight goes back to its own health after; that is
+	# raised too (bossenemy.gd unscale()).
+	if "_unscaled_max" in self and int(get("_unscaled_max")) > 0:
+		set("_unscaled_max", roundi(float(get("_unscaled_max")) * ratio))
+	_refresh_health_display()
+	# Only the game running it says so; every copy raises itself.
 	if _net_sync != null and not net_mirror:
 		_net_sync.leader_event(self, {"k": "mh", "mh": max_hp, "hp": hp})
 

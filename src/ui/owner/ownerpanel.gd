@@ -45,6 +45,8 @@
 #   - Gifts ledger moved to the Economy tab, Player stats to the Health tab
 #   - (step 3) an eighth tab, Guilds (guildstab.gd), in the grid's empty
 #     eighth place
+#   - (0.192.0) a ninth, Difficulty (dialtab.gd): the owner's dials for each
+#     area. Five buttons to a row, so still two rows
 #
 # LIVE (0.112.1, step 2 - the owner chose "Live data"). Each tab read the
 # server once, when the panel opened. Now the tab shown is read again when it
@@ -82,12 +84,16 @@ extends Control
 
 # The tab titles. Written here rather than taken from the node names, which are
 # lowercase like every other node in the project.
-const TAB_TITLES := ["Account", "Testing", "Server", "World", "Events", "Economy", "Health", "Guilds"]
+const TAB_TITLES := ["Account", "Testing", "Server", "World", "Events", "Economy", "Health", "Guilds", "Difficulty"]
 # THE GUILDS TAB (0.112.1, step 3 - "what was missing"): every guild, renamed
 # or disbanded; the server had both routes and the game asked neither.
 const GuildsTabScript := preload("res://src/ui/owner/guildstab.gd")
+# THE DIFFICULTY TAB (0.192.0): the owner's dials for each area - more of each
+# placed monster, and tougher ones (dialtab.gd).
+const DialTabScript := preload("res://src/ui/owner/dialtab.gd")
 # The tab buttons, four to a row; the one text size every tab draws at.
-const TAB_COLUMNS := 4
+# FIVE TO A ROW (0.192.0): a ninth tab, Difficulty, and still two rows.
+const TAB_COLUMNS := 5
 const TEXT_SIZE := 13
 # LIVE: how long a tab's read is good for when it is picked, and how often the
 # tab shown is read again while the panel is open.
@@ -131,6 +137,7 @@ var economy_tab: EconomyTab = null
 var health_tab: HealthTab = null
 # The Guilds tab (guildstab.gd, no class_name) - 0.112.1.
 var guilds_tab: VBoxContainer = null
+var dial_tab: VBoxContainer = null
 # PLAYER STATS (0.47.0): the button at the top of the Server tab that opens
 # the owner's Player stats window (statswindow.gd, through the HUD). The
 # owner: "add it in my gm menu as a button somewhere".
@@ -328,6 +335,12 @@ func _ready() -> void:
 		else:
 			guilds_tab = tabs.get_node(^"guilds")
 		guilds_tab.set("report", _say)
+		if tabs.get_node_or_null(^"difficulty") == null:
+			dial_tab = DialTabScript.new()
+			tabs.add_child(dial_tab)
+		else:
+			dial_tab = tabs.get_node(^"difficulty")
+		dial_tab.set("report", _say)
 		# ONE SWITCH, TWO PLACES: the Health tab's throws it through the
 		# Testing tab's own handler, password asked again and all.
 		health_tab.toggle_receipts = _on_receipts_toggled
@@ -489,7 +502,9 @@ func _build_tab_buttons() -> void:
 	var grid := GridContainer.new()
 	grid.name = "tabbuttons"
 	grid.columns = TAB_COLUMNS
-	grid.add_theme_constant_override("h_separation", 4)
+	# 3, not 4 (0.192.0): five to a row at 4 made the panel 372 wide, 2 past
+	# its drawn 370.
+	grid.add_theme_constant_override("h_separation", 3)
 	grid.add_theme_constant_override("v_separation", 4)
 	rows.add_child(grid)
 	rows.move_child(grid, scroll.get_index())
@@ -567,6 +582,9 @@ func refresh_tab(index: int) -> void:
 		7:
 			if guilds_tab != null and is_instance_valid(guilds_tab):
 				await guilds_tab.refresh()
+		8:
+			if dial_tab != null and is_instance_valid(dial_tab):
+				await dial_tab.refresh()
 	if is_instance_valid(self):
 		_reading = false
 
@@ -1371,6 +1389,8 @@ func _on_visibility_changed() -> void:
 			await health_tab.refresh()
 		if guilds_tab != null and is_instance_valid(guilds_tab) and Api.is_owner:
 			await guilds_tab.refresh()
+		if dial_tab != null and is_instance_valid(dial_tab) and Api.is_owner:
+			await dial_tab.refresh()
 		if not is_instance_valid(self):
 			return
 		# LIVE: everything was just read; the clock reads the tab shown again.

@@ -4708,8 +4708,9 @@ func _test_the_gm_panel_is_a_window() -> void:
 	# (economytab.gd). AND HEALTH (0.78.0): the live server and the kill
 	# receipts (healthtab.gd). AND GUILDS (0.112.1): every guild, renamed or
 	# disbanded (guildstab.gd).
-	check("Account, Testing, Server, World, Events, Economy, Health and Guilds",
-		titles == ["Account", "Testing", "Server", "World", "Events", "Economy", "Health", "Guilds"], titles)
+	# AND DIFFICULTY (0.192.0): the owner's dials for each area (dialtab.gd).
+	check("Account, Testing, Server, World, Events, Economy, Health, Guilds and Difficulty",
+		titles == ["Account", "Testing", "Server", "World", "Events", "Economy", "Health", "Guilds", "Difficulty"], titles)
 	check("sized to the tallest tab, so switching never resizes the window",
 		tabs.use_hidden_tabs_for_min_size)
 	# OWNED ONLY: an OptionButton's popup carries a ScrollContainer of its own,

@@ -53,6 +53,21 @@ var xp: float = 0.0
 # THE SWELL (0.97.1): how many of each of its monsters the Big Field holds
 # while it stirs (1: none added), up to 4 - swell.gd builds the rest.
 var swell: int = 1
+# THE DIFFICULTY DIALS (0.192.0; the owner: "i should be able to increase
+# difficulty freely ... i could place 1 and get the same result by upping to
+# desired difficulty"): the owner's dials for each area, whatever stirs -
+# {area id: [more, tougher percent, since]}. "more": how many of each placed
+# monster stand at its place (swell.gd builds them, real and shared);
+# "tougher": how much more health and harder hits every monster there has.
+# A dial is acted on DIAL_SETTLE_SECONDS after it changed ("since", on the
+# server's clock): the server's books hear it first, so nothing built or
+# raised for it is a monster they cannot account for.
+const DIAL_SETTLE_SECONDS := 15
+const MORE_MOST := 16
+const TOUGHER_MOST := 300
+var dials: Dictionary = {}
+# What the monsters acted on at the last poll (acting_dials()).
+var _acting_was: Dictionary = {}
 # The server's clock minus this one's, so a countdown is the server's.
 var _clock_offset: int = 0
 
@@ -61,8 +76,12 @@ func apply(data: Variant) -> bool:
 	"""What the poll's "world" says. True if a different stir began - a new
 	land, or the same one again as a new tick - so the HUD can announce it."""
 	var before := [tick, element]
-	var was := [tick, element, ends_at, hit, health, speed, resist, bags, xp, swell]
+	var was := [tick, element, ends_at, hit, health, speed, resist, bags, xp, swell, dials]
 	var said: Dictionary = data if data is Dictionary else {}
+	# The dials and the server's clock come whatever stirs (0.192.0).
+	dials = _read_dials(said.get("dials"))
+	if _number(said.get("now")):
+		_clock_offset = int(said.get("now")) - int(Time.get_unix_time_from_system())
 	var land: int = int(said.get("element", 0)) if _number(said.get("element")) else 0
 	if land < Element.Type.DARK or land > Element.Type.WATER:
 		_clear()
@@ -78,17 +97,22 @@ func apply(data: Variant) -> bool:
 		bags = clampf(float(said.get("bags", 1.0)), 1.0, 3.0) if _number(said.get("bags")) else 1.0
 		xp = clampf(float(said.get("xp", 0.0)), 0.0, 1.0) if _number(said.get("xp")) else 0.0
 		swell = clampi(int(said.get("swell", 1)), 1, 4) if _number(said.get("swell")) else 1
-		if _number(said.get("now")):
-			_clock_offset = int(said.get("now")) - int(Time.get_unix_time_from_system())
-	if [tick, element, ends_at, hit, health, speed, resist, bags, xp, swell] != was:
+	# A DIAL SETTLING IS A CHANGE TOO: the poll that finds one has waited its
+	# DIAL_SETTLE_SECONDS says so, and the monsters act on it then.
+	var acting: Dictionary = acting_dials()
+	var acted: Dictionary = _acting_was
+	_acting_was = acting
+	if [tick, element, ends_at, hit, health, speed, resist, bags, xp, swell, dials, acting] != was + [acted]:
 		changed.emit()
 	return element != 0 and [tick, element] != before
 
 
 func clear() -> void:
-	"""Nothing stirs - logging out, or the suite."""
-	var had: bool = element != 0
+	"""Nothing stirs, and no dial is set - logging out, or the suite."""
+	var had: bool = element != 0 or not dials.is_empty()
 	_clear()
+	dials = {}
+	_acting_was = {}
 	if had:
 		changed.emit()
 
@@ -109,6 +133,64 @@ func _clear() -> void:
 
 static func _number(value: Variant) -> bool:
 	return value is int or value is float
+
+
+static func _read_dials(value: Variant) -> Dictionary:
+	"""{area id: [more, tougher, since]} from the poll's "dials", each held to
+	what it may be; {} for none or anything unreadable."""
+	var out: Dictionary = {}
+	if not (value is Dictionary):
+		return out
+	for area in value:
+		var dial: Variant = value[area]
+		if not (area is String) or not (dial is Dictionary):
+			continue
+		var more: int = clampi(int(dial.get("more", 1)), 1, MORE_MOST) if _number(dial.get("more")) else 1
+		var tougher: int = clampi(int(dial.get("tougher", 0)), 0, TOUGHER_MOST) if _number(dial.get("tougher")) else 0
+		var since: int = int(dial.get("since", 0)) if _number(dial.get("since")) else 0
+		if more > 1 or tougher > 0:
+			out[area] = [more, tougher, since]
+	return out
+
+
+func acting_dials() -> Dictionary:
+	"""{area id: [more, tougher]} for each dial settled - what the monsters
+	act on now."""
+	var out: Dictionary = {}
+	for area in dials:
+		if _settled(dials[area]):
+			out[area] = [dials[area][0], dials[area][1]]
+	return out
+
+
+func _settled(dial: Array) -> bool:
+	return now() - int(dial[2]) >= DIAL_SETTLE_SECONDS
+
+
+func more_for(area_id: String) -> int:
+	"""How many of each placed monster stand at its place in this area: the
+	owner's "more", once settled; 1 for none."""
+	var dial: Array = dials.get(area_id, [])
+	return int(dial[0]) if dial.size() == 3 and _settled(dial) else 1
+
+
+func tougher_for(area_id: String) -> float:
+	"""How many times the health, and the hits, of every monster in this area:
+	1 + the owner's "tougher" once settled; 1.0 for none."""
+	var dial: Array = dials.get(area_id, [])
+	return 1.0 + float(dial[1]) / 100.0 if dial.size() == 3 and _settled(dial) else 1.0
+
+
+func tougher_here() -> float:
+	"""tougher_for() the area this game is in."""
+	return tougher_for(AreaRegistry.current_area_id())
+
+
+func dial_waiting(area_id: String) -> int:
+	"""Seconds until a just-changed dial is acted on here; 0 when it is (or
+	there is none)."""
+	var dial: Array = dials.get(area_id, [])
+	return maxi(0, DIAL_SETTLE_SECONDS - (now() - int(dial[2]))) if dial.size() == 3 else 0
 
 
 func now() -> int:
