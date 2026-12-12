@@ -4678,3 +4678,50 @@ func _test_the_difficulty_dials() -> void:
 	tab.queue_free()
 	await get_tree().process_frame
 	print("  the difficulty dials: done")
+
+
+# =============================================================================
+# THE BIG FIELD TRIMMED, ONE LAND AN AREA, ON THE MAP (0.193.0)
+# =============================================================================
+# The owner: "first i need to trim the large field by getting rid of all the
+# small boxs around the map", then "apply elements to each of those land and
+# keep elemental monsters in those areas color mark it on the map or label
+# them as areas", "earth dousnt need two areas" - the arena the skeletons'.
+func _test_the_lands_on_the_map() -> void:
+	section("THE BIG FIELD (0.193.0): no pad ring, one land an area, each tinted and named on the map")
+	var plan: Variant = JSON.parse_string(FileAccess.get_file_as_string(BIG_FIELD_BUILD))
+	var rooms: Array = (plan as Dictionary).get("rooms", []) if plan is Dictionary else []
+	var pads: Array = rooms.filter(func(r: Dictionary) -> bool: return str(r.get("kind", "")) == "pad")
+	check("the plan has no pads round the edge", not rooms.is_empty() and pads.is_empty(), pads.size())
+	var area: Node = (load(BIG_FIELD) as PackedScene).instantiate()
+	var lands: Array = WorldMap.lands_of(area)
+	var named: Dictionary = {}
+	for land in lands:
+		named[str(land["name"])] = int(land["element"])
+	check("the scene keeps nine areas for the map, each its land's element - the Crypt and the Arena the skeletons'",
+		named == {"Light": Element.Type.LIGHT, "Wind": Element.Type.WIND, "Ice": Element.Type.ICE,
+			"Water": Element.Type.WATER, "Earth": Element.Type.EARTH, "Fire": Element.Type.FIRE,
+			"Dark": Element.Type.DARK, "Crypt": Element.Type.NONE, "Arena": Element.Type.NONE}, named)
+	# Every monster stands in an area of its own land.
+	var stray: Array = []
+	for enemy in area.get_node("ysortworld/enemies").get_children():
+		var at: Vector2 = (enemy as Node2D).position
+		var land: String = str(enemy.name).get_slice("_", 0)
+		var want: int = Element.Type.NONE if land == "plain" else int(WorldMap.LAND_ELEMENTS.get(land, -1))
+		var inside: bool = false
+		for l in lands:
+			for r in l["rects"]:
+				if (r as Rect2).has_point(at) and int(l["element"]) == want:
+					inside = true
+		if not inside:
+			stray.append(enemy.name)
+	check("every monster stands inside an area of its own land on the map", stray.is_empty(), stray.slice(0, 4))
+	area.free()
+	check("the map screen draws them, under the pins (mapscreen.gd _draw_lands())",
+		_func_body(_code_src("res://src/ui/menus/mapscreen.gd"), "func _draw_markers(").contains("_draw_lands()"))
+	var words: Array = []
+	for element in [Element.Type.LIGHT, Element.Type.WIND, Element.Type.ICE, Element.Type.WATER]:
+		words.append(str(Lands.WINGS[element][2]))
+	check("the stirring lands' line names the area: the Courts' plazas and halls, the Chasm's north and south banks",
+		words == ["the Courts' plazas", "the Courts' halls", "the Chasm's north bank", "the Chasm's south bank"], words)
+	print("  the lands on the map: done")

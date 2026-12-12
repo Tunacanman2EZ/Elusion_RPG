@@ -16193,6 +16193,47 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The Big Field trimmed, one land an area, on the map (0.193.0)
+
+The owner: "first i need to trim the large field by getting rid of all the
+small boxs around the map", then "now we need to apply elements to each of
+those land and keep elemental monsters in those areas color mark it on the
+map or label them as areas", and "earth dousnt need two areas" - the arena
+to "More Crypt skeletons". Server first (its gamedata.json, below).
+- **The plan** (tools/maps/bigfield.py, seed 22): PAD_RING False - the 66
+  pads round the edge, their ways and the four bond wires in are gone (60
+  rooms, 2,959 wall pieces where there were 4,555). land_for() gives every
+  room its area's land: the courts' plazas (y < COURTS_SPLIT_Y) light and
+  its halls wind, the chasm's north bank (y < CHASM_SPLIT_Y) ice and its
+  south bank water, caverns earth, fortress fire, descent dark, the crypt
+  and the arena "plain" (skeletons: an Elite and two Warbands in the
+  arena). No Sparks or Ooze; earth's Patrol and fire's Elite left their
+  recipes. 445 monsters (84 soldiers, 2 elites); every room, door,
+  waystone, the arrival and the ladder where they were. The decorations
+  are placed afresh (one random run), and 11 monsters moved a little.
+- **The scene** rebuilt from it (buildbigfield.gd build(); the scene had no
+  hand edits - a fresh build of the old plan was identical). It keeps the
+  lands for the map: WorldMap.MAP_LANDS, [{name, element, rects, label}]
+  (WorldMap.lands_meta(), from the plan's "lands" - map_lands(), each name
+  at its area's top, clear of a waystone's or the ladder's pin by
+  LABEL_CLEAR cells).
+- **The map screen** (mapscreen.gd _collect_lands(), _draw_lands()) tints
+  every room in its land's colour (LAND_TINT; LAND_TINT_PLAIN for the
+  skeletons' pale steel) and writes each area's name, under the pins. The
+  key says where: Lands.WINGS gained a third entry, the area ("the Courts'
+  plazas", "the Chasm's north bank"), which place_text() and key_where()
+  use - so a stir's line is "The Ice lands stir in the Chasm's north bank,
+  north". KEY_WHERE: the skeletons in "the Crypt and the Arena".
+- **gamedata.json** (data/ and the API's copy): the Big Field's spawns and
+  every enemy's placed_count, recomputed by exportgamedata.gd's own
+  _export_areas() and _annotate_placement() and spliced into the file (the
+  sandbox has no art pack, so a whole export there would be wrong) - every
+  other area the same.
+- Tests: `_test_the_lands_on_the_map()` (testrunner_14); BIG_FIELD_MONSTERS
+  445, SOLDIERS 84, ELITES 2, BIG_FIELD_LANDS without electric and poison and
+  BIG_FIELD_ALSO (the skeletons' arena) in testrunner_base; the map key
+  reads a land's area; the swell's line its new words.
+
 ### The difficulty dials: more of each placed monster, and tougher (0.192.0)
 
 The owner: "i dont think they are tests anymore i think i should be able to

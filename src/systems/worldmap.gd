@@ -237,6 +237,35 @@ func ensure_built(area: String = "") -> bool:
 # and tile, and the image as PNG (3.5 KB, read back in a millisecond). The
 # suite holds it equal to one painted from the floor's cells.
 const BUILT_MAP := &"world_map_picture"
+# THE LANDS ON THE MAP (0.193.0; the owner: "color mark it on the map or label
+# them as areas"): the Big Field's areas, each one land, as buildbigfield.gd
+# keeps them on the root - [{"name", "element", "rects" (world px), "label"
+# (world px)}]. The map screen tints and names them (mapscreen.gd _draw_lands()).
+const MAP_LANDS := &"map_lands"
+const LAND_ELEMENTS := {"dark": Element.Type.DARK, "light": Element.Type.LIGHT, "ice": Element.Type.ICE,
+	"wind": Element.Type.WIND, "earth": Element.Type.EARTH, "fire": Element.Type.FIRE, "water": Element.Type.WATER,
+	"plain": Element.Type.NONE}
+
+
+static func lands_meta(lands: Array, tile: int) -> Array:
+	"""The plan's "lands" (cells) as the map keeps them (world px)."""
+	var out: Array = []
+	for land in lands:
+		if not (land is Dictionary):
+			continue
+		var rects: Array = []
+		for r in land.get("rooms", []):
+			rects.append(Rect2(float(r[0]) * tile, float(r[1]) * tile, float(r[2]) * tile, float(r[3]) * tile))
+		var at: Array = land.get("label", [0, 0])
+		out.append({"name": str(land.get("name", "")), "element": int(LAND_ELEMENTS.get(str(land.get("land", "")), 0)),
+			"rects": rects, "label": Vector2(float(at[0]), float(at[1]))})
+	return out
+
+
+static func lands_of(scene: Node) -> Array:
+	"""The lands kept on `scene`'s root (MAP_LANDS), or [] for none."""
+	var kept: Variant = scene.get_meta(MAP_LANDS) if scene != null and scene.has_meta(MAP_LANDS) else null
+	return kept if kept is Array else []
 const GroundChunks := preload("res://src/world/groundchunks.gd")
 
 

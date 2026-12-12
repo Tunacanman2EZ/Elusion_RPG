@@ -1599,16 +1599,19 @@ const DOOR_SCRIPTS := ["res://src/world/ladder.gd", "res://src/world/leavetown.g
 const BIG_FIELD := "res://scene/bigfield.tscn"
 const BIG_FIELD_BUILD := "res://tools/maps/bigfield_build.json"
 # Each land's wing (a monster's land is the start of its name in the scene).
+# ONE LAND AN AREA (0.193.0): no electric or poison in it any more, and the
+# skeletons have the arena too (BIG_FIELD_ALSO).
 const BIG_FIELD_LANDS := {"light": "courts", "wind": "courts", "water": "chasm", "ice": "chasm",
-	"electric": "chasm", "poison": "chasm", "earth": "caverns", "fire": "fortress", "dark": "descent",
-	"plain": "crypt"}
+	"earth": "caverns", "fire": "fortress", "dark": "descent", "plain": "crypt"}
+const BIG_FIELD_ALSO := {"plain": "arena"}
 const BIG_FIELD_TIERS := {"courts": 1, "chasm": 2, "caverns": 3, "fortress": 4, "descent": 5}
 # Every monster placed; the skeletons among them (the crypt's Patrols and
-# Warbands, the caverns' Patrols; an Elite in the crypt's furthest room and
-# the fortress's Elite packs).
-const BIG_FIELD_MONSTERS := 536
-const BIG_FIELD_SOLDIERS := 92
-const BIG_FIELD_ELITES := 7
+# Warbands and an Elite in its furthest room; since 0.193.0, with the pad ring
+# gone and one land an area, the arena's Elite and two Warbands - and none in
+# the caverns' or the fortress's packs).
+const BIG_FIELD_MONSTERS := 445
+const BIG_FIELD_SOLDIERS := 84
+const BIG_FIELD_ELITES := 2
 # The crypt doors (one a wing behind it, two down the descent) and the
 # shortcuts' spike gates, each with its lever in its wing's far room.
 const BIG_FIELD_DOORS := 4

@@ -9,7 +9,7 @@
 #     area's top - real ones, every player sees and fights them, and they pay
 #     (swell.gd builds them; the server's books and kill ceiling count them).
 #     Never a boss. The top is what a game can draw: 640 monsters an area, so
-#     the Field's 27 go to 16x and the Big Field's 536 cannot go up at all.
+#     the Field's 27 go to 16x and the Big Field's 445 (0.193.0) cannot go up at all.
 #   - TOUGHER: how much more health and harder hits every monster there has,
 #     0% to 300%. It costs the network nothing, so it works everywhere.
 #

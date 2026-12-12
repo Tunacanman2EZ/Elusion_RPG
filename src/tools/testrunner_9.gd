@@ -998,7 +998,7 @@ func _test_the_swell() -> void:
 		"now": int(Time.get_unix_time_from_system())}
 	Lands.apply(stir)
 	check("the poll's world says how many of each: 3", Lands.swell_size() == 3, Lands.swell_size())
-	check("  and the HUD's line says where the land is", Lands.line().begins_with("The Water lands stir in the Chasm, north - "),
+	check("  and the HUD's line says where the land is", Lands.line().begins_with("The Water lands stir in the Chasm's south bank, north - "),
 		Lands.line())
 	var older: Dictionary = stir.duplicate()
 	older.erase("swell")

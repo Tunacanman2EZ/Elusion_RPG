@@ -1567,8 +1567,9 @@ func _test_the_map_key() -> void:
 	for land in BIG_FIELD_LANDS:
 		var element: int = Element.Type.NONE if land == "plain" else \
 			(Element.Type.LIGHTNING if land == "electric" else int(Element.NAMES.find_key(land)))
+		# Since 0.193.0 a land's area within its wing: "the Courts' plazas".
 		var wing: String = str(map.call("key_where", element)).trim_prefix("the ").to_lower()
-		if wing != str(BIG_FIELD_LANDS[land]):
+		if not wing.begins_with(str(BIG_FIELD_LANDS[land])):
 			astray.append([land, wing])
 	check("  in the Big Field each says the wing its monsters stand in", astray.is_empty(), astray)
 	key.visible = true

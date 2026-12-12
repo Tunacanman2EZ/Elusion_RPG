@@ -257,24 +257,27 @@ func swell_size() -> int:
 
 
 # WHERE EACH LAND LIVES (0.97.1), for the HUD's line: the Big Field's wing,
-# and which way it lies from the Crossroads where you arrive (the plan's
-# wings, tools/maps/bigfield.py; _test_the_swell() holds each land's monsters
-# inside its wing's box in bigfield_build.json).
+# which way it lies from the Crossroads where you arrive, and (0.193.0, one
+# land an area) the area itself - the courts' plazas light and its halls
+# wind, the chasm's north bank ice and its south bank water (the plan's
+# wings, tools/maps/bigfield.py land_for(); _test_the_swell() holds each
+# land's monsters inside its wing's box in bigfield_build.json).
 const WINGS := {
-	Element.Type.LIGHT: ["the Courts", "west"],
-	Element.Type.WIND: ["the Courts", "west"],
-	Element.Type.WATER: ["the Chasm", "north"],
-	Element.Type.ICE: ["the Chasm", "north"],
-	Element.Type.EARTH: ["the Caverns", "east"],
-	Element.Type.FIRE: ["the Fortress", "south"],
-	Element.Type.DARK: ["the Descent", "south-east"],
+	Element.Type.LIGHT: ["the Courts", "west", "the Courts' plazas"],
+	Element.Type.WIND: ["the Courts", "west", "the Courts' halls"],
+	Element.Type.WATER: ["the Chasm", "north", "the Chasm's south bank"],
+	Element.Type.ICE: ["the Chasm", "north", "the Chasm's north bank"],
+	Element.Type.EARTH: ["the Caverns", "east", "the Caverns"],
+	Element.Type.FIRE: ["the Fortress", "south", "the Fortress"],
+	Element.Type.DARK: ["the Descent", "south-east", "the Descent"],
 }
 
 
 func place_text() -> String:
-	"""Where the stirring land is: 'the Chasm, north', or '' for none."""
+	"""Where the stirring land is: "the Chasm's north bank, north", or ''
+	for none."""
 	var wing: Array = WINGS.get(stirring(), [])
-	return "%s, %s" % wing if wing.size() == 2 else ""
+	return "%s, %s" % [wing[2], wing[1]] if wing.size() == 3 else ""
 
 
 func land_name() -> String:

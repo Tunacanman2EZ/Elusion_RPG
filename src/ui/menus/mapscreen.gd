@@ -392,6 +392,7 @@ func refresh(area: String = "") -> void:
 	_fill_key()
 	_say_explored()
 	_collect_landmarks()
+	_collect_lands()
 	# Every monster at once as the map opens; a slice a frame after.
 	_pass_list = []
 	_pass_at = 0
@@ -746,6 +747,7 @@ func _draw_markers() -> void:
 	# would if the three were one function.
 	if markers == null or _area == "" or not WorldMap.has_map(_area):
 		return
+	_draw_lands()
 	_draw_landmarks()
 	_draw_party()
 	_draw_arrow()
@@ -768,6 +770,68 @@ const MONSTER_RADIUS := 2.5
 const BOSS_RADIUS := 4.5
 const MONSTER_EDGE := Color(0.05, 0.04, 0.06, 0.9)
 const PARTY_RADIUS := 4.0
+
+
+# =============================================================================
+# THE LANDS (0.193.0)
+# =============================================================================
+# The owner: "apply elements to each of those land and keep elemental monsters
+# in those areas color mark it on the map or label them as areas". The Big
+# Field's areas are one land each; the scene keeps their rooms and names
+# (WorldMap.MAP_LANDS, buildbigfield.gd), and the map tints each room in its
+# land's colour and writes the area's name over it - under the pins, the dots
+# and your arrow.
+const LAND_TINT := 0.2
+# The skeletons' steel is pale: at the others' tint it washed the Arena white.
+const LAND_TINT_PLAIN := 0.1
+const LAND_LABEL_SIZE := 15
+const LAND_LABEL_OUTLINE := Color(0.04, 0.03, 0.05, 0.95)
+# [{"name", "colour", "rects" (map px), "label" (map px)}] for the area shown.
+var _lands: Array = []
+
+
+func _collect_lands() -> void:
+	_lands.clear()
+	var scene: Node = get_tree().current_scene if is_inside_tree() else null
+	if scene == null or _area == "" or WorldMap.area_id() != _area:
+		return
+	for land in WorldMap.lands_of(scene):
+		var rects: Array = []
+		for r in land.get("rects", []):
+			var rect: Rect2 = r
+			var a: Vector2 = WorldMap.pixel_for(rect.position, _area)
+			var b: Vector2 = WorldMap.pixel_for(rect.end, _area)
+			rects.append(Rect2(a, b - a))
+		var element: int = int(land.get("element", 0))
+		_lands.append({"name": str(land.get("name", "")), "colour": Element.colour_for(element),
+			"plain": element == Element.Type.NONE, "rects": rects,
+			"label": WorldMap.pixel_for(land.get("label", Vector2.ZERO), _area)})
+
+
+func lands_shown() -> Array:
+	"""The lands this map tints and names (the suite)."""
+	return _lands
+
+
+func _draw_lands() -> void:
+	if _lands.is_empty():
+		return
+	var font: Font = ThemeDB.fallback_font
+	for land in _lands:
+		var colour: Color = land["colour"]
+		var tint: float = LAND_TINT_PLAIN if bool(land.get("plain", false)) else LAND_TINT
+		for r in land["rects"]:
+			var rect: Rect2 = r
+			markers.draw_rect(Rect2(_offset + rect.position * _fit, rect.size * _fit), Color(colour, tint))
+	for land in _lands:
+		var text: String = land["name"]
+		var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, LAND_LABEL_SIZE)
+		var at: Vector2 = (_offset + (land["label"] as Vector2) * _fit
+			- Vector2(text_size.x * 0.5, -text_size.y * 0.3)).round()
+		markers.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LAND_LABEL_SIZE, 4,
+			LAND_LABEL_OUTLINE)
+		markers.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LAND_LABEL_SIZE,
+			(land["colour"] as Color).lightened(0.25))
 
 
 func _on_map(world: Vector2) -> Variant:
@@ -952,8 +1016,9 @@ const KEY_ORDER := [Element.Type.LIGHT, Element.Type.WIND, Element.Type.WATER, E
 	Element.Type.LIGHTNING, Element.Type.POISON, Element.Type.EARTH, Element.Type.FIRE,
 	Element.Type.DARK, Element.Type.NONE]
 # Where the lands that never stir stand (the rest from Lands.WINGS).
-const KEY_WHERE := {Element.Type.LIGHTNING: "the Chasm", Element.Type.POISON: "the Chasm",
-	Element.Type.NONE: "the Crypt"}
+# (0.193.0: the Big Field holds no electric or poison any more - every area is
+# one land - and its skeletons have the Crypt and the Arena.)
+const KEY_WHERE := {Element.Type.NONE: "the Crypt and the Arena"}
 const KEY_DOT := 4.5
 const KEY_BOSS_DOT := 6.5
 const KEY_DIM := 0.38
@@ -1096,7 +1161,7 @@ func _draw_swatch(swatch: Control, kind: String, colour: Color) -> void:
 func key_where(element: int) -> String:
 	"""Where an element's monsters stand in the Big Field, or ''."""
 	if Lands.WINGS.has(element):
-		return str(Lands.WINGS[element][0])
+		return str(Lands.WINGS[element][2])
 	return str(KEY_WHERE.get(element, ""))
 
 

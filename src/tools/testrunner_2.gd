@@ -455,8 +455,10 @@ func _test_the_crypt_skeletons() -> void:
 			in_crypt[kind] = int(in_crypt.get(kind, 0)) + 1
 			if not kind.begins_with("skeleton"):
 				astray.append(enemy.name)
-	check("the crypt holds skeletons and nothing else: %s" % [in_crypt],
-		int(in_crypt.get("skeletonsoldier", 0)) >= 20 and int(in_crypt.get("skeletonelite", 0)) == 1 and astray.is_empty(),
+	# AND THE ARENA (0.193.0): the skeletons' too - an Elite in each.
+	check("the crypt and the arena hold skeletons and nothing else: %s" % [in_crypt],
+		int(in_crypt.get("skeletonsoldier", 0)) >= 20 and int(in_crypt.get("skeletonelite", 0)) == BIG_FIELD_ELITES
+		and astray.is_empty(),
 		[in_crypt, astray.slice(0, 4)])
 	field.free()
 
@@ -1337,7 +1339,8 @@ func _test_the_big_field() -> void:
 		var c := Vector2i(floori(at.x / 16.0), floori(at.y / 16.0))
 		for r in rooms:
 			if c.x >= int(r["x"]) and c.x < int(r["x"]) + int(r["w"]) and c.y >= int(r["y"]) and c.y < int(r["y"]) + int(r["h"]):
-				return str(r["wing"])
+				# The arena is its own land since 0.193.0 (the skeletons').
+				return "arena" if str(r.get("kind", "")) == "arena" else str(r["wing"])
 		return ""
 	var too_close: Array = []
 	var in_walls: Array = []
@@ -1356,7 +1359,7 @@ func _test_the_big_field() -> void:
 			chase.append(enemy.name)
 		var land: String = str(enemy.name).get_slice("_", 0)
 		var wing: String = str(BIG_FIELD_LANDS.get(land, "?"))
-		if wing_at.call(at) != wing:
+		if wing_at.call(at) != wing and wing_at.call(at) != str(BIG_FIELD_ALSO.get(land, "?")):
 			astray.append("%s in %s" % [enemy.name, wing_at.call(at)])
 		if BIG_FIELD_TIERS.has(wing):
 			var tier: int = int(BIG_FIELD_TIERS[wing])
@@ -1367,7 +1370,7 @@ func _test_the_big_field() -> void:
 	check("every enemy stands on open floor, none in a wall tile", in_walls.is_empty(), in_walls.slice(0, 4))
 	check("every enemy chases from 250 px, so one pack does not pull the next", chase.is_empty(), chase.slice(0, 4))
 	check("every monster stands in its land's wing: light and wind in the courts, water and ice in the chasm, "
-		+ "earth in the caverns, fire in the fortress, dark in the descent, the skeletons' own in the crypt",
+		+ "earth in the caverns, fire in the fortress, dark in the descent, the skeletons' own in the crypt and the arena",
 		astray.is_empty(), astray.slice(0, 4))
 	var means: Array = []
 	for tier in [1, 2, 3, 4, 5]:

@@ -195,6 +195,11 @@ func build(build_path: String = BUILD, out_path: String = OUT) -> int:
 	_own(labels, _root)
 	labels.add_to_group(&"floatinglabels", true)
 	_place("res://scene/world/enemyrespawner.tscn", _root, Vector2.ZERO, "enemyrespawner")
+	# THE LANDS ON THE MAP (0.193.0): each area's rooms and its name, for the
+	# map screen to tint and label (WorldMap.MAP_LANDS). The Field's plan has
+	# none.
+	if plan.get("lands") is Array:
+		_root.set_meta(WorldMap.MAP_LANDS, WorldMap.lands_meta(plan["lands"], TILE))
 	if bake_backdrop:
 		_root.set_meta(MapBackdrop.BUILT_COVER, MapBackdrop.cover(_root))
 	# Both read the ground's cells, so before they leave it.

@@ -727,31 +727,37 @@ def pad_wing(x, y):
     return "chasm" if y < MID_Y else "fortress"
 
 
+# NO PAD RING (game 0.193.0; the owner: "first i need to trim the large field
+# by getting rid of all the small boxs around the map"). PAD_RING False lays
+# none: the 66 pads, their ways round the edge and the four bond wires in.
+PAD_RING = False
 pads = {}
-for x in PADS_X:
-    for y in (RING, TH - RING):
-        pads[(x, y)] = None
-for y in PADS_Y:
-    for x in (RING, TW - RING):
-        pads[(x, y)] = None
-for k, (x, y) in enumerate(sorted(pads)):
-    r = place(shape_rect(16, 16), x - 8, y - 8, pad_wing(x, y), "pad", "rect")
-    r["pad"] = k
-    pads[(x, y)] = r
-    wings[r["wing"]].append(r)
-for row in (RING, TH - RING):
-    for x0_, x1_ in zip(PADS_X, PADS_X[1:]):
-        link(pads[(x0_, row)], pads[(x1_, row)], "h", row, w=BOND_W, tag="pads")
-for col in (RING, TW - RING):
-    for y0_, y1_ in zip(PADS_Y, PADS_Y[1:]):
-        link(pads[(col, y0_)], pads[(col, y1_)], "v", col, w=BOND_W, tag="pads")
-# four bond wires, each its own mirror: the pads over the courts' middle
-# column and the caverns', down; the pads under the crypt's and the descent's
-for x in (PADS_X[3], PADS_X[15]):
-    top_target = courts_n[(1, 0)] if x < MID_X else caves[(1, 0)]
-    low_target = crypt[(2, 2)] if x < MID_X else outer
-    link(pads[(x, RING)], top_target, "v", x, w=BOND_W, tag="pads")
-    link(pads[(x, TH - RING)], low_target, "v", x, w=BOND_W, tag="pads")
+if PAD_RING:
+    for x in PADS_X:
+        for y in (RING, TH - RING):
+            pads[(x, y)] = None
+    for y in PADS_Y:
+        for x in (RING, TW - RING):
+            pads[(x, y)] = None
+    for k, (x, y) in enumerate(sorted(pads)):
+        r = place(shape_rect(16, 16), x - 8, y - 8, pad_wing(x, y), "pad", "rect")
+        r["pad"] = k
+        pads[(x, y)] = r
+        wings[r["wing"]].append(r)
+    for row in (RING, TH - RING):
+        for x0_, x1_ in zip(PADS_X, PADS_X[1:]):
+            link(pads[(x0_, row)], pads[(x1_, row)], "h", row, w=BOND_W, tag="pads")
+    for col in (RING, TW - RING):
+        for y0_, y1_ in zip(PADS_Y, PADS_Y[1:]):
+            link(pads[(col, y0_)], pads[(col, y1_)], "v", col, w=BOND_W, tag="pads")
+    # four bond wires, each its own mirror: the pads over the courts' middle
+    # column and the caverns', down; the pads under the crypt's and the descent's
+    for x in (PADS_X[3], PADS_X[15]):
+        top_target = courts_n[(1, 0)] if x < MID_X else caves[(1, 0)]
+        low_target = crypt[(2, 2)] if x < MID_X else outer
+        link(pads[(x, RING)], top_target, "v", x, w=BOND_W, tag="pads")
+        link(pads[(x, TH - RING)], low_target, "v", x, w=BOND_W, tag="pads")
+
 # THE WAYSTONES (src/world/waystones.gd STONES, by hand, the same cells):
 # the Crossroads' where you arrive; each wing's in its heart, so a trip by
 # stone saves the walk in - the courts' and the caverns' each the other's
@@ -1062,9 +1068,40 @@ LANDS = {1: ["light", "wind"], 2: ["water", "ice"], 3: ["earth"], 4: ["fire"], 5
 RECIPES = {
     "light": ["Splitters", "Nest", "Coven", "Hunters", "Swarm"], "wind": ["Splitters", "Nest", "Coven", "Hunters", "Swarm"],
     "water": ["Splitters", "Nest", "Coven", "Hunters", "Swarm"], "ice": ["Splitters", "Nest", "Coven", "Hunters", "Swarm"],
-    "earth": ["Patrol", "Splitters", "Nest", "Coven", "Hunters"],
-    "fire": ["Coven", "Swarm", "Elite", "Coven"], "dark": ["Splitters", "Nest", "Coven", "Hunters", "Swarm"],
+    # NO SKELETONS IN A LAND (game 0.193.0; the owner: "keep elemental
+    # monsters in those areas"): earth's Patrol and fire's Elite were the
+    # crypt's soldiers; the skeletons keep the crypt and the arena.
+    "earth": ["Hunters", "Splitters", "Nest", "Coven", "Swarm"],
+    "fire": ["Coven", "Swarm", "Hunters", "Coven"], "dark": ["Splitters", "Nest", "Coven", "Hunters", "Swarm"],
 }
+
+
+# ONE LAND AN AREA (game 0.193.0; the owner: "now we need to apply elements to
+# each of those land and keep elemental monsters in those areas color mark it
+# on the map or label them as areas"). The courts' squares are light and its
+# halls wind, the chasm's north side ice and its south side water - each
+# together, where they took turns room by room - and the arena (the owner:
+# "earth doesnt need two areas", then "More Crypt skeletons") the crypt's.
+COURTS_SPLIT_Y = 140   # the courts' squares above, its halls below
+CHASM_SPLIT_Y = 90     # the rift: its north bank and rooms above
+
+
+def land_for(r):
+    """The land a room's monsters are of: one an area. "plain" for the
+    skeletons' (the crypt, and the arena)."""
+    if r["wing"] == "crypt" or r["kind"] == "arena":
+        return "plain"
+    if r["wing"] == "courts":
+        return "light" if r["y"] < COURTS_SPLIT_Y else "wind"
+    if r["wing"] == "chasm":
+        return "ice" if r["y"] < CHASM_SPLIT_Y else "water"
+    return {"caverns": "earth", "fortress": "fire", "descent": "dark"}[r["wing"]]
+
+
+# What the map calls each land, and the colour it is drawn in (Element's, in
+# src/shared/element.gd; the skeletons' its steel).
+LAND_NAMES = {"light": "Light", "wind": "Wind", "ice": "Ice", "water": "Water", "earth": "Earth",
+              "fire": "Fire", "dark": "Dark"}
 MAGE = {"earth": "bushmage"}
 SNIPER = {"fire": None}
 
@@ -1110,7 +1147,9 @@ crypt_cells = [r for r in wings["crypt"] if r["kind"] != "pad"]
 crypt_far = max(crypt_cells, key=lambda r: dist(r, hub)) if crypt_cells else None
 
 
-odd_rooms = sorted([r for r in wings["chasm"] if r["kind"] == "room"], key=lambda r: (r["cells"], r["id"]))[:4]
+# NO ODDITIES (game 0.193.0): the chasm's Sparks and Ooze were electric and
+# poison, no land's - its rooms hold their own side's now.
+odd_rooms = []
 
 
 def spots_in(rid, n, spacing=10):
@@ -1166,13 +1205,16 @@ for r in rooms:
             rec = "Patrol"
         continue
     tier = TIER_OF[r["wing"]]
+    # THE ARENA IS THE SKELETONS' (0.193.0): an Elite and two Warbands.
+    if r["kind"] == "arena":
+        for i, at in enumerate(spots_in(r["id"], 3)):
+            add_pack(r, "plain", ["Elite", "Warband", "Warband"][i], at)
+        continue
     if r["kind"] in ("outer ring", "inner ring"):
         for i, at in enumerate(spots_in(r["id"], 14 if r["kind"] == "outer ring" else 8, spacing=22)):
             add_pack(r, "dark", ["Hunters", "Nest", "Swarm", "Coven", "Splitters"][i % 5], at)
         continue
-    lands = LANDS[tier]
-    land = lands[turn.get(tier, 0) % len(lands)]
-    turn[tier] = turn.get(tier, 0) + 1
+    land = land_for(r)
     area = r["cells"]
     # twice the old floor, about twice the old monsters (0.134.9): a pack to
     # a small room, two to a big one
@@ -1319,6 +1361,45 @@ for c in range(HALL_X, HALL_X + HALL_W):
 # THE BUILD FILE
 # =============================================================================
 os.makedirs(OUT, exist_ok=True)
+
+
+LABEL_CLEAR = 12
+
+
+def map_lands():
+    """THE LANDS ON THE MAP (game 0.193.0): each area's rooms, in cells, and
+    where its name goes, in px - for buildbigfield.gd, which keeps them on
+    the scene for the map screen to tint and name. The skeletons'
+    two are named for themselves: the Crypt, and the Arena. A name goes at the
+    top of its area."""
+    groups = {}
+    for r_ in rooms:
+        if r_["kind"] in ("hub", "rest", "pad"):
+            continue
+        land_ = land_for(r_)
+        key = ("arena" if r_["kind"] == "arena" else "crypt") if land_ == "plain" else land_
+        groups.setdefault(key, []).append(r_)
+    out_ = []
+    for key, members in groups.items():
+        x0 = min(r_["x"] for r_ in members)
+        y0 = min(r_["y"] for r_ in members)
+        x1 = max(r_["x"] + r_["w"] for r_ in members)
+        y1 = max(r_["y"] + r_["h"] for r_ in members)
+        # CLEAR OF THE PINS: the first of its top's middle, a third of the
+        # way along its top, its bottom's middle - wherever no waystone or
+        # the descent's ladder stands within LABEL_CLEAR cells (their pins
+        # covered the names).
+        pins = list(WAYSTONE_CELLS.values()) + [(heart["cx"], heart["cy"])]
+        spots_ = [((x0 + x1) / 2, y0 + 4), (x0 + (x1 - x0) / 4, y0 + 4), ((x0 + x1) / 2, y1 - 4)]
+        at_ = next((p_ for p_ in spots_ if all(math.hypot(p_[0] - a, p_[1] - b) > LABEL_CLEAR for a, b in pins)),
+                   spots_[0])
+        out_.append({"land": "plain" if key in ("crypt", "arena") else key,
+                     "name": LAND_NAMES.get(key, key.capitalize()),
+                     "rooms": [[r_["x"], r_["y"], r_["w"], r_["h"]] for r_ in members],
+                     "label": [int(at_[0] * TILE), int(at_[1] * TILE)]})
+    return sorted(out_, key=lambda g: g["name"])
+
+
 build = {
     "about": "The Big Field, built by tools/maps/bigfield.py (seed %d). buildbigfield.gd reads this." % SEED,
     "seed": SEED, "tile": TILE, "size": [TW, TH],
@@ -1336,6 +1417,7 @@ build = {
     "rooms": [{k: r[k] for k in ("id", "wing", "kind", "shape", "x", "y", "w", "h", "cx", "cy", "cells")} for r in rooms],
     "corridors": [{k: c[k] for k in ("id", "a", "b", "w", "tag")} for c in corridors],
     "wings": {k: {"tier": t, "box": list(b)} for k, (t, b) in WING.items()},
+    "lands": map_lands(),
 }
 
 
