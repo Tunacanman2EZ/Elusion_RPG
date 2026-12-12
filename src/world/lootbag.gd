@@ -379,10 +379,22 @@ func glow_tier() -> int:
 	return _glow_tier if _glow != null and _glow.visible else 0
 
 
+# The pool of light when there is no pillar above it (uncommon and rare): more
+# opaque and a little brighter, so it reads on grass, stone and water.
+const POOL_ALONE_BRIGHTNESS := Color(1.35, 1.35, 1.35, 1.7)
+
+
 func _apply_glow() -> void:
 	var tier: int = rare_tier_of(_contents, _has_pet)
 	var perfect: bool = holds_perfect(_contents)
-	var lit: bool = perfect or tier >= GameConstants.RARE_GLOW_MIN_TIER
+	# BAG COLOURS (0.191.0; Lord: looting "isn't rewarding", and the owner's
+	# yes to bags showing what is in them). Every bag with an uncommon piece or
+	# better gets the pool of light on the ground, in that rarity's colour -
+	# the slot frames' tiers (RARITY_FRAME_MIN_TIER), so a green pool is a
+	# green-framed piece. The pillar and the motes stay for epic and up
+	# (RARE_GLOW_MIN_TIER), as before; a common bag stays plain.
+	var lit: bool = perfect or tier >= GameConstants.RARITY_FRAME_MIN_TIER
+	var tall_glow: bool = perfect or tier >= GameConstants.RARE_GLOW_MIN_TIER
 	if not lit:
 		_glow_tier = 0
 		if _glow != null:
@@ -423,9 +435,16 @@ func _apply_glow() -> void:
 			# Brighter as well as bigger: the ordinary pillar is drawn soft
 			# on purpose, and at mythic size it read as faint on dark ground.
 			part.self_modulate = MYTHIC_PILLAR_BRIGHTNESS if mythic_now else Color.WHITE
+	for part_name in ["pillar", "core", "motes"]:
+		var part: CanvasItem = _glow.get_node_or_null(part_name) as CanvasItem
+		if part != null:
+			part.visible = tall_glow
 	var pool: Sprite2D = _glow.get_node_or_null("pool") as Sprite2D
 	if pool != null:
 		pool.scale = Vector2(tall.x, tall.x)
+		# Stronger when it is the only light: a soft jade pool on grass was
+		# nearly invisible in the first picture.
+		pool.self_modulate = Color.WHITE if tall_glow else POOL_ALONE_BRIGHTNESS
 	var motes: CPUParticles2D = _glow.get_node_or_null("motes") as CPUParticles2D
 	if motes != null:
 		var wanted: int = MYTHIC_MOTES if mythic_now else 10

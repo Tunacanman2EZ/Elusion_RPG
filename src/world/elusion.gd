@@ -94,7 +94,7 @@ func spawn_player_from_selection() -> void:
 	# position then attach. attach last so player._ready() runs with the
 	# correct global_position when CharacterData.load_character_state(self)
 	# pulls saved stats onto the instance.
-	player.global_position = spawn.global_position
+	player.global_position = arrival_spot(spawn, get_node_or_null("portalarrival"), _active_slot())
 	spawn_parent.add_child(player)
 	current_player = player
 
@@ -117,6 +117,33 @@ func spawn_player_from_selection() -> void:
 		])
 
 	_attach_player_to_hud()
+
+
+# WHERE TO LAND (0.191.0; Lord, a player: arriving in town - from the field,
+# by teleport, after dying - put him back at the old start, a long walk from
+# the field portal). Every arrival lands on the path just below the portal
+# ("portalarrival", clear of its doorway, so nobody is sent straight back
+# out). A brand-new character - level 1, no XP yet - still starts at
+# "playerspawn", where the town's story begins. A teleport to a player moves
+# them on from here as before (characterhud.gd).
+static func arrival_spot(start: Node, by_portal: Node, slot: Variant) -> Vector2:
+	var start_at: Vector2 = (start as Node2D).global_position if start is Node2D else Vector2.ZERO
+	if not (by_portal is Node2D) or is_brand_new(slot):
+		return start_at
+	return (by_portal as Node2D).global_position
+
+
+static func is_brand_new(slot: Variant) -> bool:
+	if not (slot is Dictionary):
+		return true
+	return int(slot.get("level", 1)) <= 1 and int(slot.get("xp", 0)) <= 0
+
+
+func _active_slot() -> Variant:
+	var index: int = CharacterData.active_character_index
+	if index < 0 or index >= CharacterData.character_slots.size():
+		return null
+	return CharacterData.character_slots[index]
 
 
 # =============================================================================

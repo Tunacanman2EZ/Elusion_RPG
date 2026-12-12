@@ -368,6 +368,8 @@ func _run_all() -> void:
 	await _test_the_descent_asks_once_and_says_its_bars()
 	await _test_no_landing_in_the_black()
 	await _test_slimes_merge_in_a_party()
+	await _test_kill_gold_and_bags()
+	_test_town_arrivals_land_by_the_portal()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()
 	_test_the_table_never_traps_a_ball()

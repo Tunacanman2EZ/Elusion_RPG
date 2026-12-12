@@ -4391,3 +4391,147 @@ func _big_of(swarm: Node, i: int) -> Array:
 
 func _big_alike(one: Node, other: Node, i: int) -> bool:
 	return _big_of(one, i) == _big_of(other, i) and (one.get("state") as PackedByteArray)[i] == 1
+
+
+# =============================================================================
+# GOLD PER KILL, BAG COLOURS AND NO STUCK BAG (0.191.0)
+# =============================================================================
+# Lord, a player: gold per kill, auto loot, bags that show what is in them; the
+# owner: "look deeper into e". A kill's gold goes to the purse, a bag lights
+# up in its best piece's colour, and opening a second bag no longer leaves
+# the first one stuck "open" for good.
+const _LOOT_BAG_SCENE := "res://scene/interactables/lootbag.tscn"
+const _LOOT_PANEL_SCENE := "res://scene/ui/lootbag/lootbaginventory.tscn"
+
+
+func _first_item_of_tier(tier: int) -> String:
+	for data in ItemRegistry.get_all_items():
+		if int(data.tier) == tier and data.type != ItemData.Type.CURRENCY and data.type != ItemData.Type.PET:
+			return data.item_id
+	return ""
+
+
+func _test_kill_gold_and_bags() -> void:
+	section("GOLD PER KILL, BAG COLOURS, NO STUCK BAG (0.191.0)")
+	var holder := Node2D.new()
+	add_child(holder)
+	var hud_script := GDScript.new()
+	hud_script.source_code = ("extends CanvasLayer\nvar lootbag_panel: Node = null\n"
+		+ "func open_lootbag(bag: Node, player: Node) -> void:\n\tlootbag_panel.open_for_bag(bag, player)\n")
+	hud_script.reload()
+	var hud: CanvasLayer = hud_script.new()
+	hud.add_to_group("hud")
+	holder.add_child(hud)
+	var panel: Node = (load(_LOOT_PANEL_SCENE) as PackedScene).instantiate()
+	hud.add_child(panel)
+	hud.set("lootbag_panel", panel)
+	var who := CharacterBody2D.new()
+	holder.add_child(who)
+	var common: String = _first_item_of_tier(1)
+	var jade: String = _first_item_of_tier(2)
+	var epic: String = _first_item_of_tier(4)
+	var bags: Array = []
+	for i in 3:
+		var bag: Node = (load(_LOOT_BAG_SCENE) as PackedScene).instantiate()
+		bag.position = Vector2(4000 + i * 10, 4000)
+		holder.add_child(bag)
+		bag.set_bag_id("test-bag-%d" % i)
+		bag.set_contents([{"item_id": [common, jade, epic][i], "quantity": 1}])
+		bags.append(bag)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var a: Node = bags[0]
+	var b: Node = bags[1]
+	for bag in bags:
+		bag.set("_player_nearby", who)
+	a.call("_try_open")
+	var opened_a: bool = bool(a.get("_is_open")) and bool(panel.call("showing", a))
+	b.call("_try_open")
+	var timer: Timer = a.get("despawn_timer") as Timer
+	check("E by a second bag: the window shows it, and the first is told - closed, its timer running again",
+		opened_a and bool(panel.call("showing", b)) and not bool(a.get("_is_open"))
+		and (timer == null or not timer.paused), [opened_a, a.get("_is_open"), timer.paused if timer else null])
+	panel.call("close_panel")
+	# What E does by a bag (lootbag.gd _process): an "open" bag takes all from
+	# the window, a closed one opens it. Both must be closed once it is shut.
+	var both_closed: bool = not bool(a.get("_is_open")) and not bool(b.get("_is_open"))
+	a.call("_try_open")
+	check("  so E on the first bag opens it again, rather than taking from a window showing another",
+		both_closed and bool(a.get("_is_open")) and bool(panel.call("showing", a)), [both_closed, a.get("_is_open")])
+	panel.call("close_panel")
+
+	var lit := func(bag: Node, part: String) -> bool:
+		var glow: Node = bag.get_node_or_null("rareglow")
+		if glow == null or not (glow as CanvasItem).visible:
+			return false
+		var piece: CanvasItem = glow.get_node_or_null(part) as CanvasItem
+		return piece != null and piece.visible
+	check("bag colours: a common bag stays plain", common != "" and not lit.call(a, "pool"), common)
+	var pool_b: Sprite2D = b.get_node_or_null("rareglow/pool") as Sprite2D
+	var jade_colour: Color = GameConstants.rarity_colour(2)
+	check("  an uncommon bag has its pool of light in jade, and no pillar",
+		jade != "" and lit.call(b, "pool") and not lit.call(b, "pillar") and pool_b != null
+		and ((pool_b.texture as GradientTexture2D).gradient.get_color(0) as Color).is_equal_approx(
+			Color(jade_colour, (pool_b.texture as GradientTexture2D).gradient.get_color(0).a)), jade)
+	check("  an epic bag keeps its pillar as well", epic != "" and lit.call(bags[2], "pool")
+		and lit.call(bags[2], "pillar"), epic)
+
+	# THE KILL'S GOLD: the purse set to the server's figure, said once for a handful.
+	var spender_script := GDScript.new()
+	spender_script.source_code = ("extends Node2D\nvar gold: int = 0\nvar said: Array = []\n"
+		+ "func set_gold(total: int) -> void:\n\tgold = total\n"
+		+ "func add_gold(amount: int) -> void:\n\tgold += amount\n"
+		+ "func show_notice(text: String) -> void:\n\tsaid.append(text)\n")
+	spender_script.reload()
+	var spender: Node2D = spender_script.new()
+	spender.add_to_group("player")
+	holder.add_child(spender)
+	var combat: Node = get_node_or_null("/root/Combat")
+	var applied: bool = combat != null and combat.has_method("_apply_gold")
+	if applied:
+		combat.call("_apply_gold", spender, {"gold": 12, "purse": 512})
+		combat.call("_apply_gold", spender, {"gold": 30, "purse": 542})
+		combat.call("_apply_gold", spender, {"gold": 0})
+		await get_tree().create_timer(0.45).timeout
+	check("a kill's gold: the purse is the server's figure, and two kills together say one \"+42 gold\"",
+		applied and spender.get("gold") == 542 and spender.get("said") == ["+42 gold"],
+		[applied, spender.get("gold"), spender.get("said")])
+	spender.remove_from_group("player")
+	holder.queue_free()
+	await get_tree().process_frame
+	print("  gold per kill and bags: done")
+
+
+# LANDING BY THE PORTAL (0.191.0): every arrival in town lands on the path just
+# below the field portal, clear of its doorway and on dry ground; a brand-new
+# character still starts where the town's story begins.
+func _test_town_arrivals_land_by_the_portal() -> void:
+	section("TOWN ARRIVALS LAND BY THE FIELD PORTAL (0.191.0)")
+	var town: Node = (load("res://scene/elusion.tscn") as PackedScene).instantiate()
+	var start: Node2D = town.get_node_or_null("playerspawn") as Node2D
+	var by_portal: Node2D = town.get_node_or_null("portalarrival") as Node2D
+	var door: CollisionShape2D = town.get_node_or_null("ysortworld/interactables/leavetown/collisionshape2d") as CollisionShape2D
+	var ground: TileMapLayer = town.get_node_or_null("ground") as TileMapLayer
+	var water: TileMapLayer = town.get_node_or_null("water") as TileMapLayer
+	var script: GDScript = load("res://src/world/elusion.gd") as GDScript
+	var landed: Vector2 = Vector2.INF
+	var door_box := Rect2()
+	if by_portal != null and door != null:
+		landed = by_portal.position
+		var leave: Node2D = door.get_parent() as Node2D
+		var size: Vector2 = (door.shape as RectangleShape2D).size * door.scale
+		door_box = Rect2(leave.position + door.position - size / 2.0, size)
+	var cell: Vector2i = ground.local_to_map(landed) if ground != null and landed != Vector2.INF else Vector2i.ZERO
+	check("the landing is beside the portal (under 100 px), clear of its doorway by a body's width, on dry ground",
+		landed != Vector2.INF and landed.distance_to(door_box.get_center()) < 100.0
+		and not door_box.grow(16.0).has_point(landed)
+		and ground.get_cell_source_id(cell) != -1 and (water == null or water.get_cell_source_id(cell) == -1),
+		[landed, door_box])
+	var veteran := {"level": 7, "xp": 300}
+	var newcomer := {"level": 1, "xp": 0}
+	check("  a character with any XP lands there; a brand-new one starts at the start, as does no slot at all",
+		start != null and script.arrival_spot(start, by_portal, veteran) == by_portal.global_position
+		and script.arrival_spot(start, by_portal, newcomer) == start.global_position
+		and script.arrival_spot(start, by_portal, null) == start.global_position
+		and script.arrival_spot(start, null, veteran) == start.global_position)
+	town.free()

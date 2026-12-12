@@ -160,6 +160,18 @@ func take_all_hint() -> String:
 # =============================================================================
 
 func open_for_bag(world_bag: Node, player: Node) -> void:
+	# THE BAG THIS WINDOW SHOWED IS CLOSED PROPERLY FIRST (0.191.0). Opening a
+	# second bag used to swap the window straight over, so the first was never
+	# told: it stayed "open" with its despawn timer paused, and E on it took
+	# "all" from a window that now showed the other bag - nothing happened, and
+	# the bag sat there for good (the owner: "look deeper into e"). Now the
+	# first bag keeps what is left in it, is told the window has gone, and its
+	# timer runs again - exactly as the X does.
+	if visible and is_instance_valid(_world_bag) and _world_bag != world_bag:
+		_mirror_to_bag()
+		if _world_bag.has_method("notify_panel_closed"):
+			_world_bag.notify_panel_closed()
+
 	# tear down any leftover connection to a PREVIOUS bag before pointing
 	# this panel at a new one — prevents a stale signal from an old bag
 	# ever reaching _on_close_pressed() once we've moved on.

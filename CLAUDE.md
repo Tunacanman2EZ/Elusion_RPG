@@ -16193,6 +16193,42 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Gold per kill, bag colours, no stuck bag, landing by the portal (0.191.0)
+
+Lord, a player, on Discord: gold per kill ("It feels like a chore to pick it
+up everytime"), auto loot, bags that show what is in them, and where a
+teleport lands; the owner said yes to all four, then "look deeper into e".
+- **Gold per kill** (server first - API CLAUDE.md "Gold per kill"): a kill's
+  gold goes straight into the purse; /api/combat/kill answers `"gold"` and
+  `"purse"`, and the bag holds only items. combat.gd `_apply_gold()` sets the
+  purse to the server's figure (set_gold, as a bag's coins are taken) and
+  gathers a handful of kills for KILL_GOLD_GATHER_SEC (0.3) into one
+  "+N gold" with one coin sound (`_say_gold()`). The same gold on average as
+  the bags held; far fewer bags (about 30% of kills -> about 9%). Coins still
+  in old bags are taken as before.
+- **Bag colours** (lootbag.gd `_apply_glow()`): every bag with an uncommon
+  piece or better (RARITY_FRAME_MIN_TIER, the slot frames' tiers) gets the
+  pool of light on the ground in that rarity's colour; the pillar and motes
+  stay for epic and up (RARE_GLOW_MIN_TIER). A pool with no pillar is drawn
+  stronger (POOL_ALONE_BRIGHTNESS) - the first picture's jade on grass was
+  nearly invisible. A common bag stays plain.
+- **No stuck bag** (lootbaginventory.gd `open_for_bag()`): E by a second bag
+  swapped the window straight over, so the first was never told - it stayed
+  `_is_open` with its despawn timer paused, and E on it "took all" from a
+  window showing the other bag: nothing happened, and it sat there for good
+  (reproduced in the sandbox). Now the first bag is mirrored, told
+  (`notify_panel_closed()`) and its timer runs again, as the X does.
+- **Landing by the portal** (elusion.gd `arrival_spot()`, `is_brand_new()`):
+  every arrival in town lands at "portalarrival" (-1, 556), on the path just
+  under the field portal and clear of its doorway; a brand-new character
+  (level 1, no XP) still starts at "playerspawn" (1691, 800). The area walk
+  (testrunner_base `_walk_area()`) counts portalarrival as an arrival.
+- Tests (testrunner_14): `_test_kill_gold_and_bags()` (the switch leaves the
+  first bag closed and E opens it again; plain, jade pool, epic pillar; two
+  kills set the purse and say one "+42 gold") and
+  `_test_town_arrivals_land_by_the_portal()`. The bag and window checks and
+  the doorway landing were each sabotaged and watched go red.
+
 ### Slimes merge in a party, marbles and all (0.190.0)
 
 The owner, of the marbled slimes in party runs: "lets get it all done

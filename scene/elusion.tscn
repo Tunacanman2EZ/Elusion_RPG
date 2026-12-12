@@ -1020,6 +1020,9 @@ z_index = 90
 texture_filter = 1
 position = Vector2(1691, 800)
 
+[node name="portalarrival" type="Marker2D" parent="." unique_id=1192976183]
+position = Vector2(-1, 556)
+
 [node name="hudcontrol" parent="." unique_id=1051031709 instance=ExtResource("29_dhdyt")]
 
 [node name="enemyrespawner" parent="." unique_id=1806330418 instance=ExtResource("36_respawner")]

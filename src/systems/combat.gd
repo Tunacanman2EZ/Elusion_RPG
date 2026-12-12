@@ -204,6 +204,7 @@ func report_kill(enemy_id: String, at_position: Vector2, killer: Node) -> void:
 	var data: Dictionary = res.get("data", {}) if res.get("data", {}) is Dictionary else {}
 
 	_apply_xp(target, data)
+	_apply_gold(target, data)
 	# AT YOUR FEET IN ANOTHER AREA (0.56.0). A portal taken before the answer
 	# came put the field's bag in town at the field's coordinates - inside a
 	# wall, or off the map. The server holds the bag and nothing finds it again
@@ -303,6 +304,50 @@ func report_endless_kill(enemy_id: String, killer: Node, game: String = "endless
 # =============================================================================
 # REWARDS
 # =============================================================================
+
+# GOLD PER KILL (0.191.0; Lord, a player: "It feels like a chore to pick it up
+# everytime", and the owner's yes). The server puts a kill's gold straight into
+# the purse and answers "gold" and "purse"; the bag holds only items now.
+#
+# THE TOTAL, NOT THE DELTA, as a bag's coins are taken (lootbaginventory.gd
+# _apply_grant()): the purse is set to the server's figure, so an answer lost
+# on the way is put right by the next one. An older server answers no "purse"
+# and no "gold", and its coins come in the bag as before.
+#
+# SAID ONCE FOR A HANDFUL. An area attack kills a dozen at once; their gold is
+# gathered for KILL_GOLD_GATHER_SEC and said as one "+N gold" with one coin
+# sound, rather than twelve labels on top of each other.
+const KILL_GOLD_GATHER_SEC := 0.3
+var _gold_to_say: int = 0
+var _gold_say_waiting: bool = false
+
+
+func _apply_gold(killer: Node, data: Dictionary) -> void:
+	var gold: int = _int(data.get("gold", 0))
+	if gold <= 0 or not is_instance_valid(killer):
+		return
+	if data.get("purse") != null and killer.has_method("set_gold"):
+		killer.set_gold(_int(data["purse"]))
+	elif killer.has_method("add_gold"):
+		killer.add_gold(gold)
+	_gold_to_say += gold
+	if _gold_say_waiting or not is_inside_tree():
+		return
+	_gold_say_waiting = true
+	get_tree().create_timer(KILL_GOLD_GATHER_SEC).timeout.connect(_say_gold)
+
+
+func _say_gold() -> void:
+	_gold_say_waiting = false
+	var said: int = _gold_to_say
+	_gold_to_say = 0
+	if said <= 0 or not is_inside_tree():
+		return
+	Audio.play("coin")
+	# The player standing here now - a portal taken since the kill freed the
+	# one that killed.
+	_notify(get_tree().get_first_node_in_group("player"), "+" + GameConstants.gold_text(said))
+
 
 # killer must already be valid-or-null — see report_kill(). A freed object
 # cannot reach this function's body at all.
