@@ -16193,6 +16193,135 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The difficulty countdown, and the back corners drawn in order (0.194.0)
+
+The owner: "need a countdown global for enemy change in difficulty", and,
+with a picture of his warrior hidden behind a Big Field corner but for his
+feet, "also all the corner pieces are messed up". Server first.
+- **The countdown.** A dial change now waits a MINUTE (the server's
+  DIAL_SETTLE_SECONDS, 60; it was 15, and a game hears the server every 10 s
+  so some saw only 5). The poll's dials say when it lands ("lands") and,
+  while it counts, what stands until then ("from": {more, tougher}); an
+  area turned back down to 1x/0% is still told until it lands. Lands keeps
+  [more, tougher, since, lands, from more, from tougher] an area: more_for()
+  and tougher_for() give "from" until "lands" (before, an area went plain
+  while it waited - its swell's extras left and came back); countdowns()
+  lists the running ones, soonest first; dial_way(), dial_words(),
+  countdown_line(), landed_banner() word them. A server that says no
+  "lands": since + 60, plain until then.
+- **On every screen** (characterhud.gd _paint_dial_countdown(), on the HUD's
+  once-a-second clock): Lands.check_dials() lands a run-out countdown on the
+  second (Lands.changed - the swell builds, standing monsters toughen), the
+  soonest running one is on the status strip, key "dials", LAST in
+  STATUS_PRIORITY ("Big Field gets harder in 0:42 - x4 monsters, 150%
+  tougher"; amber harder, green easier, pale both), and one that landed
+  since the last second gets the banner ("BIG FIELD GROWS HARDER" / "Now:
+  ..."). One the owner put back as it was stops with no banner. The GM
+  tab's ARRIVES says "a one-minute countdown".
+- **The back corners.** wallcornerbackleft/right are placed 8 px below their
+  wall's foot (their column reaches down that far) and were drawn by that
+  point, so a player pressed against the back wall at a corner (his sprite
+  sorts at his feet, 13 px under his middle) was drawn behind the corner.
+  The scenes' roots are y_sort_enabled now, the picture at (0, -8) with
+  offset (0, -10): drawn where it was, sorted at the wall's foot.
+  Everywhere they stand as scenes (Field, Endless, Descent, Boss rooms,
+  the Crowned) this is all; the Big Field flattens its walls into pictures,
+  so its 150 back corners were moved in scene/bigfield.tscn (only those
+  lines - identical to a fresh build but for the nodes' unique ids).
+- **Every area, in the Testing Ground** (the owner: "if you wanna check the
+  rest of the game can always add new things into the test area also"; the
+  button first, then the boss rooms). Find the limit's picker has "Every
+  area (5)" (limitsweep.gd EVERY_AREA): not a sweep - PlaceMeasure.tour()
+  (placemeasure.gd, a child of the PerfOverlay autoload, so it lives across
+  areas) goes to each of TOUR_AREAS (town, Field, Big Field, Boss Arena, the
+  final boss room - no minigame rooms), waits up to TOUR_ARRIVE_MOST to get
+  there (an area that does not come is passed by), settles and measures as
+  Measure does, keeps "Every area - <place label>", then AGAIN IN THE DARK:
+  every Light2D of the area off (_lights_out()), TOUR_DARK_SETTLE, measured
+  as "Every area, lights off - ...", the lights put back (_lights_back()).
+  Home after: GameState.testing_ground, TOUR_HOME_SPAWN. God mode on the
+  whole way, put back. The readout's Measure button says "Area 2 of 5"
+  (", dark") and stops it; closing the readout too (cancel()). Seams:
+  go_to, area_now, arrived, lights_now.
+  WHY THE DARK ROWS - what the sandbox found of the boss rooms: their
+  scripts are cheap (each script's own _process and _physics_process timed:
+  0.3-0.4 ms a frame all told, the player's own the most); the difference
+  is drawing, and with every 2D light off it fell by about half (the final
+  boss room 81 -> 39 ms, the Boss Arena 46 -> 26, the Big Field 29 -> 21, the
+  town nothing - all software drawing, no graphics card, so only the
+  shares mean anything), and in the Boss Arena with a fight on the draw
+  calls went 268 -> 39 with its 7 lights off (24 with none fighting). Nothing
+  was cut for it yet: the owner's PC and phone, run through Every area, say
+  what the lights really cost; then decide (fewer, smaller, or the fight's
+  effects unlit).
+- **The final boss's wheel: four shapes, and cheaper** (crownedphases.gd
+  FOUR SHAPES; the owner: "my bosses beams are to much like darza we need
+  to make them wide spiral's that curve inward", "we want the lasers to
+  bend"; a spiral first, then "give me some odd shapes" - of a sheet of
+  eight, "i like efgh" - and "lets reduce ms if we can also"). Each wheel
+  takes the next of WHEEL_SHAPES (by `wheels`): lightning (zigzag bolts,
+  BOLT_WIDE either side, a corner every BOLT_STEP), petals (a rose: five
+  loops out of the eye and back, PETAL_REACH, breathing to PETAL_LEAST at
+  PETAL_BREATH), antlers (forking at ANTLER_FORK into a moving web) and
+  star (a pentagram round the eye, STAR_REACH, breathing to STAR_LEAST).
+  wheel_lines() makes the beams once for each angle, time, eye and shape and
+  keeps them (_lines, with a box each in _boxes): radial beams are built
+  out only to where they meet the room (_out_to_edge()), loops and chords
+  cut by _cut_into()/_inside() (Liang-Barsky). wheel_touches() looks
+  along a beam only when the body is in its box; wheel_near(),
+  wheel_distance(at, most) (boxes past `most` skipped). The hunt:
+  wheel_target() turns at lerp(WHEEL_SLOW, WHEEL_FAST, how near a beam is
+  within WHEEL_NEAR) x WHEEL_PACE[shape] over your distance - a ceiling on
+  how fast any beam crosses you (wheel_pace()); a breath adds at most ~26,
+  and the test holds turn plus breath under a walk. begin_wheel() opens at
+  the angle of WHEEL_OPENINGS that leaves you furthest from every beam
+  (_opening_for()). The spiral's wheel_bend()/wheel_curl are gone.
+  _draw_strips(): two corners a point (mitred, so a zigzag keeps its
+  width), the triangle order kept while the lines keep their lengths
+  (_strip_order()), each layer's colour filled at once. Measured in a bench
+  of the wheel turning (sandbox): the spiral 1.05 ms drawing + 0.1 hitting
+  a frame; now lightning 0.15 + 0.10, petals 0.16 + 0.10, antlers 0.24 +
+  0.12, star 0.08 + 0.05. Tests: testrunner_10 `_test_the_crowned_falls_apart()`
+  (the hunt read with the lightning; the four in turn, each burning where
+  drawn, the breaths, at most 200 points, turn plus breath under a walk;
+  `_wheel_angle_for()` lays a beam on or away from a body).
+  Every area's tests: `_test_measure_every_area()` (testrunner_14); the
+  picker's count in `_test_find_the_limit()` (testrunner_11).
+- **The Big Field's floor dressed** (the owner: "i need some floor decor in
+  big field", and of a first mock-up "less clutter"; this amount he called
+  "good"). tools/maps/bigfield.py THE FLOOR'S DECOR, on its own random
+  numbers (floor_rng) so the rest of the plan is byte for byte as it was:
+  "floordecor" [piece, x, y, flipped] - 2,007, one for FLOOR_EVERY (35)
+  clear floor cells, FLOOR_APART between them - from FLOOR_SETS by the
+  cell's room's land (bones in the Crypt and the Arena, rocks, rubble and
+  dirt in Earth, rubble and planks in Fire, a light mix elsewhere, the hub
+  and corridors too), and "dirt" [x, y, w, h] - 183 patches, 2-6 by 2-4
+  cells. None within FLOOR_CLEAR (2) cells of a wall, on or by the rift's
+  tiles, at a corridor's mouth, or near the arrival, a waystone, the
+  ladder (6 cells), a door, a gate or a standing prop. buildbigfield.gd:
+  the pieces flattened (_flat_wall(), no boxes - none has a body or a
+  light) into "floordecor", z FLOOR_DECOR_Z (-9) over the ground's -10, NOT
+  y-sorted (drawn flat under everyone), in prop chunks that are not
+  y-sorted either (_chunk_of(..., false)), so PropChunks culls them; the
+  dirt painted into the ground (_dirt(), dirt_cell(): the tileset's 6 x 6
+  patch from DIRT_ATLAS (0, 8), its ring of stone included). The world
+  map's picture paints them as floor. The scene was rebuilt whole (the
+  nodes' unique ids change). The enemy-on-floor check (testrunner_2) counts
+  a dirt cell as floor.
+- **The Big Field's arrival says nothing** (the owner: "warrior was only
+  supposed to say that upon entering town i had not made story for big
+  field yet"; he chose to drop the line). data/story/arrive_bigfield/
+  warrior.txt keeps only notes. Its "I am so hungry..." came from 0.171.0,
+  his "warrior goes through portal and another chat come up saying I am so
+  hungry" - the town's portal leads to the Big Field. A warrior who already
+  heard it has the Big Field's part 1 counted said: when its story is
+  written, he starts at part 2 (Replay story, on the GM panel's Testing tab,
+  forgets the owner's).
+- Tests: `_test_the_difficulty_countdown()`,
+  `_test_the_back_corners_draw_in_order()` (testrunner_14);
+  `_test_a_hero_speaks_on_arriving()` (testrunner_13) the Big Field none;
+  `_test_the_big_field_floor_dressed()` (testrunner_14).
+
 ### The Big Field trimmed, one land an area, on the map (0.193.0)
 
 The owner: "first i need to trim the large field by getting rid of all the

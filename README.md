@@ -68,6 +68,18 @@ Thanks to **[AllMind](https://allmind.dev/)** (Charles E. Clemmey Jr.), a friend
 
 The artists, and everyone else whose work is in the game, are credited under [License](#license) and in the game's Credits.
 
+## How I built Elusion with AI
+
+I started Elusion with no coding experience, and I build it with Claude, Anthropic's AI. I'm open about how the work is split.
+
+**Who does what.** I design the game, play it, and decide what goes in. Claude writes most of the code. Some things AI never touches: the art comes from artists I paid or bought from (Ahvassa, and Caio Carlos's Clockwork Raven pack), and I record every sound myself.
+
+**Saying what I want.** Before any work starts, written rules say what to build, how to work (plan first, small steps, nothing built until I approve), and how to work with me. `CLAUDE.md` is the full record of every decision and every trap the project fell into.
+
+**Checking what comes back.** Nothing ships on trust. More than 14,000 automated checks (7,247 on the server, 7,001 in the game) run on every push, and new tests are broken on purpose first to prove they catch the bug. I play the changes myself, compare pictures pixel by pixel when something should look the same, and attack my own server to find holes before players do.
+
+**Owning it.** I commit and ship every version myself, and Claude is credited as co-author in the commits. Passwords, keys and the server's address never go into the code. Art is used only under its license, with written permission where it's needed. If something in Elusion is wrong, that's on me.
+
 ## What's interesting in here
 
 The parts I'd point a reviewer at first.

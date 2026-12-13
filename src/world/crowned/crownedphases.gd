@@ -128,6 +128,35 @@ const LASER_SHAPES := ["wheel", "sweep", "cage", "pulse"]
 # So you live in a gap and move with it. Drawn by this script
 # (`_wheel_view`). Each game turns its own wheel at its own player, as
 # every other shape is cast at its own player.
+#
+# FOUR SHAPES (0.194.0). The owner: "my bosses beams are to much like darza
+# we need to make them wide spiral's that curve inward", "we want the lasers
+# to bend"; a spiral first ("amazing but tighter spiral"), then "give me some
+# odd shapes" - and of a sheet of eight, "i like efgh". Each wheel now takes
+# the next of WHEEL_SHAPES, in turn, turning and hunting as before:
+#   lightning  five zigzag bolts, BOLT_WIDE either side of their line, a
+#              corner every BOLT_STEP, the same size out to the walls;
+#   petals     five loops out of the eye and back into it (a rose), out to
+#              PETAL_REACH, breathing in to PETAL_LEAST of it and out again
+#              (PETAL_BREATH) so past the tips is not safe for long;
+#   antlers    five beams that fork at ANTLER_FORK, the forks spreading to
+#              ANTLER_SPREAD and meeting their neighbours' - a web of cells
+#              that moves, so it turns slower (WHEEL_PACE);
+#   star       a pentagram round the eye, its points STAR_REACH out,
+#              breathing in to STAR_LEAST (STAR_BREATH) so the safe middle
+#              shrinks to under its eye.
+# Every shape is beams (wheel_lines(): lines of points, cut where they meet
+# the room's edge), worked out once a frame and kept - the burn, the hunt
+# and the drawing read the same ones. What burns is what is drawn
+# (wheel_touches()). THE PACE IS A CEILING: the wheel turns at the hunting
+# speed over your distance from the eye, so no beam crosses where you stand
+# faster than that - WHEEL_FAST times the shape's pace, and a breath adds at
+# most ~25 px a second (a walk is 90). It speeds up as a beam nears you
+# (WHEEL_NEAR). It opens at the angle that puts you furthest from every beam.
+# CHEAPER (the owner: "lets reduce ms if we can also"): the spiral was 375
+# points of strip a frame built four times over; these are 10 to 130, built
+# once into arrays sized ahead (_draw_strips()) - measured in a bench of the
+# wheel turning, 1.05 ms a frame drawing and 0.1 hitting before.
 const WHEEL_ARMS := 5
 const WHEEL_WARN := 1.0
 const WHEEL_SECONDS := 6.0
@@ -138,6 +167,27 @@ const WHEEL_EASE := 1.6
 const WHEEL_FLIP_LEAST := 1.5
 const WHEEL_FLIP_MOST := 3.0
 const WHEEL_HALF := 13.0
+const WHEEL_SHAPES := ["lightning", "petals", "antlers", "star"]
+const WHEEL_PACE := {"lightning": 1.0, "petals": 0.75, "antlers": 0.7, "star": 0.75}
+const WHEEL_NEAR := 120.0
+const WHEEL_REACH_LEAST := 60.0
+const WHEEL_REACH_MOST := 1400.0
+const WHEEL_OPENINGS := 24
+const BOLT_FIRST := 40.0
+const BOLT_STEP := 60.0
+const BOLT_WIDE := 24.0
+const PETAL_REACH := 380.0
+const PETAL_LEAST := 0.6
+const PETAL_BREATH := 0.3
+const PETAL_POINTS := 24
+const ANTLER_FORK := 150.0
+const ANTLER_SPREAD := 0.55
+const ANTLER_OPEN := 120.0
+const ANTLER_FAN := 0.0015
+const ANTLER_STEP := 36.0
+const STAR_REACH := 340.0
+const STAR_LEAST := 0.4
+const STAR_BREATH := 0.25
 const WHEEL_SLACK := 6.0
 const WHEEL_TICK := 0.6
 const WHEEL_TIMES := 0.8
@@ -205,6 +255,12 @@ var wheel_t: float = -1.0
 var wheel_angle: float = 0.0
 var wheel_spin: float = 0.0
 var wheel_dir: float = 1.0
+# Which of WHEEL_SHAPES this wheel is (FOUR SHAPES).
+var wheel_shape: String = "lightning"
+# Its beams this frame, and what they were worked out for.
+var _lines: Array = []
+var _boxes: Array = []
+var _lines_for: Array = []
 var wheel_land: int = Element.Type.DARK
 var wheels: int = 0
 var _wheel_flip_left: float = 0.0
@@ -636,15 +692,15 @@ func wheel_gap() -> float:
 
 func begin_wheel(me: Node2D) -> void:
 	"""The wheel opens: you in the middle of a gap, turning either way."""
-	var at_me: float = (me.global_position - wheel_eye()).angle() if me != null else 0.0
-	wheel_angle = at_me + wheel_gap() * 0.5
 	wheel_dir = 1.0 if _rng.randf() < 0.5 else -1.0
+	wheel_shape = str(WHEEL_SHAPES[wheels % WHEEL_SHAPES.size()])
+	wheel_t = 0.0
+	wheel_angle = _opening_for(me.global_position) if me != null else 0.0
 	wheel_spin = 0.0
 	_wheel_flip_left = _rng.randf_range(WHEEL_FLIP_LEAST, WHEEL_FLIP_MOST)
 	var boss: Node2D = fight.get("boss") if fight != null else null
 	var land: int = int(boss.get("crown_land")) if boss != null and is_instance_valid(boss) and boss.get("crown_land") != null else 0
 	wheel_land = land if land in LANDS else Element.Type.DARK
-	wheel_t = 0.0
 	_wheel_hit_left = 0.0
 	wheels += 1
 	if _wheel_view == null:
@@ -668,43 +724,234 @@ func _wheel_out() -> void:
 	wheel_t = maxf(wheel_t, WHEEL_WARN + WHEEL_SECONDS - WHEEL_FADE)
 
 
-func wheel_end(arm: int) -> Vector2:
-	"""Where an arm meets the room's edge."""
+func _opening_for(at: Vector2) -> float:
+	"""The angle, of WHEEL_OPENINGS tried across a gap, that puts `at` furthest
+	from every beam."""
+	var from: float = (at - wheel_eye()).angle()
+	var best: float = from
+	var far: float = -1.0
+	for k in WHEEL_OPENINGS:
+		wheel_angle = from + wheel_gap() * float(k) / float(WHEEL_OPENINGS)
+		var d: float = wheel_distance(at)
+		if d > far:
+			far = d
+			best = wheel_angle
+	return best
+
+
+func wheel_breath(least: float, rate: float) -> float:
+	"""A breathing shape's size now, its whole at the first: 1 down to
+	`least` and back, `rate` radians a second."""
+	return least + (1.0 - least) * (0.5 + 0.5 * cos(maxf(wheel_t, 0.0) * rate))
+
+
+func wheel_lines() -> Array:
+	"""This wheel's beams now: lines of points, cut where they meet the room's
+	edge. Worked out once for each angle, time and eye, and kept."""
 	var eye: Vector2 = wheel_eye()
-	var dir := Vector2.from_angle(wheel_angle + wheel_gap() * float(arm))
-	var far: float = INF
-	for axis in 2:
-		var d: float = dir[axis]
-		if absf(d) < 0.0001:
+	var key: Array = [wheel_angle, wheel_t, eye, wheel_shape, room]
+	if key == _lines_for:
+		return _lines
+	_lines_for = key
+	_lines = []
+	_boxes = []
+	var far: float = minf(WHEEL_REACH_MOST, _farthest(eye) + BOLT_WIDE + WHEEL_HALF)
+	for arm in WHEEL_ARMS:
+		var base: float = wheel_angle + wheel_gap() * float(arm)
+		var dir := Vector2.from_angle(base)
+		match wheel_shape:
+			"petals":
+				var reach: float = PETAL_REACH * wheel_breath(PETAL_LEAST, PETAL_BREATH)
+				var loop := PackedVector2Array()
+				for i in PETAL_POINTS + 1:
+					var phi: float = (PI / float(WHEEL_ARMS)) * float(i) / float(PETAL_POINTS)
+					loop.append(eye + Vector2.from_angle(base + phi - PI / float(WHEEL_ARMS * 2))
+						* reach * sin(float(WHEEL_ARMS) * phi))
+				_cut_into(loop)
+			"antlers":
+				var fork: Vector2 = eye + dir * ANTLER_FORK
+				_out_to_edge(PackedVector2Array([eye, fork]))
+				for side in [-1.0, 1.0]:
+					var branch := PackedVector2Array([fork])
+					var reach: float = ANTLER_FORK
+					while reach < far:
+						reach += ANTLER_STEP
+						var out: float = reach - ANTLER_FORK
+						var at: Vector2 = eye + Vector2.from_angle(base + side * (ANTLER_SPREAD * minf(1.0, out / ANTLER_OPEN)
+							+ ANTLER_FAN * out)) * reach
+						branch.append(at)
+						if not room.has_point(at):
+							break
+					_out_to_edge(branch)
+			"star":
+				var size: float = STAR_REACH * wheel_breath(STAR_LEAST, STAR_BREATH)
+				var tip: Vector2 = eye + dir * size
+				var across: Vector2 = eye + Vector2.from_angle(base + wheel_gap() * 2.0) * size
+				_cut_into(PackedVector2Array([tip, across]))
+			_:
+				var bolt := PackedVector2Array([eye])
+				var side: float = 1.0
+				var reach: float = BOLT_FIRST
+				var normal: Vector2 = dir.orthogonal()
+				while reach < far + BOLT_STEP:
+					var at: Vector2 = eye + dir * reach + normal * BOLT_WIDE * side
+					bolt.append(at)
+					if not room.has_point(at):
+						break
+					side = -side
+					reach += BOLT_STEP
+				_out_to_edge(bolt)
+	return _lines
+
+
+func _farthest(from: Vector2) -> float:
+	"""The furthest of the room's corners from `from`."""
+	var most: float = 0.0
+	for corner in [room.position, Vector2(room.end.x, room.position.y), room.end, Vector2(room.position.x, room.end.y)]:
+		most = maxf(most, from.distance_to(corner))
+	return most
+
+
+func _out_to_edge(line: PackedVector2Array) -> void:
+	"""A beam going out from the eye: kept up to where it first meets the
+	room's edge (most of it is beyond, unasked)."""
+	for i in line.size():
+		if room.has_point(line[i]):
 			continue
-		var edge: float = room.end[axis] if d > 0.0 else room.position[axis]
-		far = minf(far, (edge - eye[axis]) / d)
-	return eye + dir * (maxf(far, 0.0) if far != INF else 0.0)
+		if i == 0:
+			return
+		var span: Vector2 = _inside(line[i - 1], line[i])
+		var kept: PackedVector2Array = line.slice(0, i)
+		if span.x >= 0.0:
+			kept.append(line[i - 1].lerp(line[i], span.y))
+		_keep_run(kept)
+		return
+	_keep_run(line)
 
 
-func wheel_coming(at: Vector2) -> float:
-	"""How far the arm coming round at a body at `at` still has to turn
-	(0: on it, up to a whole gap: one just went by)."""
-	return fposmod(((at - wheel_eye()).angle() - wheel_angle) * wheel_dir, wheel_gap())
+func _cut_into(line: PackedVector2Array) -> void:
+	"""`line`'s runs inside the room into _lines (each with its box in
+	_boxes): cut where it leaves, begun again where it comes back."""
+	var whole: bool = true
+	for at in line:
+		if not room.has_point(at):
+			whole = false
+			break
+	if whole:
+		_keep_run(line)
+		return
+	var run := PackedVector2Array()
+	for i in line.size() - 1:
+		var span: Vector2 = _inside(line[i], line[i + 1])
+		if span.x < 0.0:
+			_keep_run(run)
+			run = PackedVector2Array()
+			continue
+		var a: Vector2 = line[i].lerp(line[i + 1], span.x)
+		var b: Vector2 = line[i].lerp(line[i + 1], span.y)
+		if run.is_empty() or span.x > 0.0:
+			_keep_run(run)
+			run = PackedVector2Array([a])
+		run.append(b)
+		if span.y < 1.0:
+			_keep_run(run)
+			run = PackedVector2Array()
+	_keep_run(run)
 
 
-func wheel_target(at: Vector2) -> float:
-	"""How fast the wheel means to turn, signed, hunting a body at `at`:
-	WHEEL_SLOW where it stands with the coming arm a gap away, WHEEL_FAST
-	as it closes, held to WHEEL_TURN_MOST."""
-	var closeness: float = 1.0 - wheel_coming(at) / wheel_gap()
-	var sweep: float = lerpf(WHEEL_SLOW, WHEEL_FAST, closeness)
-	return wheel_dir * minf(WHEEL_TURN_MOST, sweep / maxf(1.0, at.distance_to(wheel_eye())))
+func _keep_run(run: PackedVector2Array) -> void:
+	if run.size() < 2:
+		return
+	var box := Rect2(run[0], Vector2.ZERO)
+	for at in run:
+		box = box.expand(at)
+	_lines.append(run)
+	_boxes.append(box.grow(WHEEL_HALF + WHEEL_SLACK))
+
+
+func _inside(a: Vector2, b: Vector2) -> Vector2:
+	"""The share of the step a -> b inside the room, as (from, to) along it,
+	or (-1, -1) for none (Liang-Barsky)."""
+	var t0: float = 0.0
+	var t1: float = 1.0
+	var d: Vector2 = b - a
+	for axis in 2:
+		var lo: float = room.position[axis]
+		var hi: float = room.end[axis]
+		if absf(d[axis]) < 0.000001:
+			if a[axis] < lo or a[axis] > hi:
+				return Vector2(-1.0, -1.0)
+			continue
+		var ta: float = (lo - a[axis]) / d[axis]
+		var tb: float = (hi - a[axis]) / d[axis]
+		t0 = maxf(t0, minf(ta, tb))
+		t1 = minf(t1, maxf(ta, tb))
+	return Vector2(t0, t1) if t0 <= t1 else Vector2(-1.0, -1.0)
+
+
+func wheel_end(line: int) -> Vector2:
+	"""Where a beam ends (at the room's edge, for one that reaches it)."""
+	var lines: Array = wheel_lines()
+	var l: PackedVector2Array = lines[clampi(line, 0, lines.size() - 1)]
+	return l[l.size() - 1]
+
+
+func wheel_near(at: Vector2, line: int) -> Vector2:
+	"""The point of a beam nearest `at`."""
+	var l: PackedVector2Array = wheel_lines()[line]
+	var best: Vector2 = l[0]
+	for i in l.size() - 1:
+		var near: Vector2 = Geometry2D.get_closest_point_to_segment(at, l[i], l[i + 1])
+		if at.distance_squared_to(near) < at.distance_squared_to(best):
+			best = near
+	return best
+
+
+func wheel_distance(at: Vector2, most: float = INF) -> float:
+	"""How far `at` is from the nearest beam - or `most`, when none is nearer
+	(a beam whose box is further off than that is not looked along)."""
+	var lines: Array = wheel_lines()
+	var best: float = most * most if most != INF else INF
+	var slack: float = WHEEL_HALF + WHEEL_SLACK
+	for line in lines.size():
+		if most != INF and not (_boxes[line] as Rect2).grow(most - slack).has_point(at):
+			continue
+		var l: PackedVector2Array = lines[line]
+		for i in l.size() - 1:
+			best = minf(best, at.distance_squared_to(Geometry2D.get_closest_point_to_segment(at, l[i], l[i + 1])))
+	return sqrt(best) if best != INF else INF
 
 
 func wheel_touches(at: Vector2) -> int:
-	"""Which arm a body at `at` stands in, or -1."""
-	var eye: Vector2 = wheel_eye()
-	for arm in WHEEL_ARMS:
-		var near: Vector2 = Geometry2D.get_closest_point_to_segment(at, eye, wheel_end(arm))
-		if at.distance_to(near) <= WHEEL_HALF + WHEEL_SLACK:
-			return arm
+	"""Which beam a body at `at` stands in, or -1 (its box first: most are
+	nowhere near)."""
+	var lines: Array = wheel_lines()
+	var reach: float = WHEEL_HALF + WHEEL_SLACK
+	for line in lines.size():
+		if not (_boxes[line] as Rect2).has_point(at):
+			continue
+		var l: PackedVector2Array = lines[line]
+		for i in l.size() - 1:
+			if at.distance_squared_to(Geometry2D.get_closest_point_to_segment(at, l[i], l[i + 1])) <= reach * reach:
+				return line
 	return -1
+
+
+func wheel_target(at: Vector2) -> float:
+	"""How fast the wheel means to turn, signed, hunting a body at `at`: its
+	beams crossing where it stands at WHEEL_SLOW while none is near,
+	rising to WHEEL_FAST as one comes within WHEEL_NEAR - each times the
+	shape's pace - and held to WHEEL_TURN_MOST."""
+	var reach: float = maxf(WHEEL_REACH_LEAST, at.distance_to(wheel_eye()))
+	var closeness: float = 1.0 - clampf(wheel_distance(at, WHEEL_NEAR) / WHEEL_NEAR, 0.0, 1.0)
+	var sweep: float = lerpf(WHEEL_SLOW, WHEEL_FAST, closeness) * float(WHEEL_PACE.get(wheel_shape, 1.0))
+	return wheel_dir * minf(WHEEL_TURN_MOST, sweep / reach)
+
+
+func wheel_pace(at: Vector2) -> float:
+	"""How fast, px a second, the wheel's turn moves its beams where a body at
+	`at` stands - the most a beam can cross it."""
+	return absf(wheel_spin) * at.distance_to(wheel_eye())
 
 
 func _step_wheel(delta: float, me: Node2D) -> void:
@@ -732,7 +979,7 @@ func _step_wheel(delta: float, me: Node2D) -> void:
 				# Held off while another hazard's touch is still running
 				# (the lands' TOUCH_GAP): tried again next frame, not lost.
 				var before: int = int(lands.get("env_hits"))
-				var near: Vector2 = Geometry2D.get_closest_point_to_segment(me.global_position, wheel_eye(), wheel_end(arm))
+				var near: Vector2 = wheel_near(me.global_position, arm)
 				lands.call("_env_hit", me, WHEEL_TIMES, wheel_land,
 					LandsScript.EFFECT_FOR.get(wheel_land, StatusEffects.DAZZLE), near)
 				if int(lands.get("env_hits")) > before:
@@ -747,14 +994,13 @@ func _draw_wheel() -> void:
 	var eye: Vector2 = wheel_eye()
 	var colour: Color = Element.colour_for(wheel_land)
 	var v: Node2D = _wheel_view
+	var lines: Array = wheel_lines()
 	if wheel_t < WHEEL_WARN:
-		# The eye gathering, and where each arm will burn.
+		# The eye gathering, and where each beam will burn.
 		var share: float = wheel_t / WHEEL_WARN
 		var tell: Color = colour.lightened(0.5)
-		for arm in WHEEL_ARMS:
-			var tip: Vector2 = wheel_end(arm)
-			v.draw_line(eye, tip, Color(colour, 0.06 + 0.1 * share), WHEEL_HALF * 2.0)
-			v.draw_line(eye, tip, Color(tell, 0.45 + 0.45 * share), 1.5 + 2.0 * share)
+		_draw_strips(v, lines, [[WHEEL_HALF * 2.0, Color(colour, 0.06 + 0.1 * share)],
+			[1.5 + 2.0 * share, Color(tell, 0.45 + 0.45 * share)]])
 		v.draw_circle(eye, 4.0 + 12.0 * share, Color(colour, 0.25 + 0.35 * share))
 		v.draw_circle(eye, 2.0 + 5.0 * share, Color(1.0, 1.0, 1.0, 0.5 + 0.4 * share))
 		return
@@ -763,35 +1009,128 @@ func _draw_wheel() -> void:
 	var flicker: float = 0.88 + 0.12 * sin(wheel_t * 41.0)
 	var body := Color(colour.lightened(0.15), 0.55 * fade * flicker)
 	var core := Color(colour.lightened(0.5), 0.9 * fade)
-	# Every arm's four layers in one draw, layer by layer across the arms so
-	# each lies where it did (0.134.7: it was nine draws an arm, and a phone
-	# was getting hot).
-	var layers := [[WHEEL_HALF * 3.2, Color(colour, 0.16 * fade)], [WHEEL_HALF * 2.0, body],
-		[WHEEL_HALF * 0.9, core], [3.0, Color(1.0, 1.0, 1.0, 0.95 * fade)]]
-	var ends: Array = []
-	for arm in WHEEL_ARMS:
-		ends.append(wheel_end(arm))
-	var points := PackedVector2Array()
-	var colours := PackedColorArray()
-	for layer in layers:
-		var half: float = float(layer[0]) / 2.0
-		var paint: Color = layer[1]
-		for tip in ends:
-			var across: Vector2 = ((tip as Vector2) - eye).normalized().orthogonal() * half
-			points.append_array([eye + across, tip + across, tip - across, eye + across, tip - across, eye - across])
-			colours.append_array([paint, paint, paint, paint, paint, paint])
-	RenderingServer.canvas_item_add_triangle_array(v.get_canvas_item(), PackedInt32Array(), points, colours)
-	for arm in WHEEL_ARMS:
-		var tip: Vector2 = ends[arm]
-		# Pulses running out along it, so it reads as pouring from the eye.
-		var length: float = eye.distance_to(tip)
-		var dir: Vector2 = (tip - eye) / maxf(length, 1.0)
-		for k in 2:
-			var at: float = fmod(wheel_t * 420.0 + float(k) * length / 2.0, maxf(length, 1.0))
-			v.draw_arc(eye + dir * at, WHEEL_HALF * 0.75, 0.0, TAU, 12, Color(1.0, 1.0, 1.0, 0.35 * fade), 1.5)
-		v.draw_circle(tip, WHEEL_HALF * 0.9, Color(colour, 0.45 * fade))
+	# Every beam's four layers in one draw, layer by layer across the beams
+	# so each lies where it did (0.134.7: it was nine draws an arm, and a
+	# phone was getting hot).
+	_draw_strips(v, lines, [[WHEEL_HALF * 3.2, Color(colour, 0.16 * fade)], [WHEEL_HALF * 2.0, body],
+		[WHEEL_HALF * 0.9, core], [3.0, Color(1.0, 1.0, 1.0, 0.95 * fade)]])
+	var pulse := Color(1.0, 1.0, 1.0, 0.35 * fade)
+	var glow := Color(colour, 0.45 * fade)
+	for line in lines:
+		var l: PackedVector2Array = line
+		# A pulse running along it, so it reads as pouring from the eye.
+		var length: float = _line_length(l)
+		v.draw_arc(_along(l, fmod(wheel_t * 420.0, maxf(length, 1.0))), WHEEL_HALF * 0.75, 0.0, TAU, 10, pulse, 1.5)
+		v.draw_circle(l[l.size() - 1], WHEEL_HALF * 0.9, glow)
+	if wheel_shape == "antlers":
+		# Where each forks, so the joint reads as one beam splitting.
+		for arm in WHEEL_ARMS:
+			v.draw_circle(eye + Vector2.from_angle(wheel_angle + wheel_gap() * float(arm)) * ANTLER_FORK,
+				WHEEL_HALF * 0.7, core)
 	v.draw_circle(eye, WHEEL_HALF * (1.3 + 0.15 * sin(wheel_t * 18.0)), Color(colour, 0.6 * fade))
 	v.draw_circle(eye, WHEEL_HALF * 0.6, Color(1.0, 1.0, 1.0, 0.9 * fade))
+
+
+static func _draw_strips(v: Node2D, lines: Array, layers: Array) -> void:
+	"""Each layer [width, colour] along every line, layer by layer, as one
+	draw: two corners a point, pushed out along the line's own turn there
+	(mitred, so a zigzag's corner keeps its width), two triangles a step.
+	The corners are written into arrays sized once; each layer's colour is
+	filled in one go, and which corners make each triangle is kept for as
+	long as the lines keep their lengths (_strip_order())."""
+	var points: int = 0
+	var sizes := PackedInt32Array()
+	var sides: Array = []
+	for line in lines:
+		var l: PackedVector2Array = line
+		var n: int = l.size()
+		points += n
+		sizes.append(n)
+		var side := PackedVector2Array()
+		side.resize(n)
+		var before: Vector2 = (l[1] - l[0]).normalized()
+		for i in n:
+			var after: Vector2 = (l[i + 1] - l[i]).normalized() if i < n - 1 else before
+			var turn: Vector2 = (before + after).normalized()
+			var normal: Vector2 = (turn if turn != Vector2.ZERO else after).orthogonal()
+			side[i] = normal / maxf(0.4, absf(normal.dot(after.orthogonal())))
+			before = after
+		sides.append(side)
+	var corners := PackedVector2Array()
+	corners.resize(points * 2 * layers.size())
+	var colours := PackedColorArray()
+	var c: int = 0
+	for layer in layers:
+		var half: float = float(layer[0]) / 2.0
+		for k in lines.size():
+			var l: PackedVector2Array = lines[k]
+			var side: PackedVector2Array = sides[k]
+			for i in l.size():
+				var out: Vector2 = side[i] * half
+				corners[c] = l[i] + out
+				corners[c + 1] = l[i] - out
+				c += 2
+		var paint := PackedColorArray()
+		paint.resize(points * 2)
+		paint.fill(layer[1])
+		colours.append_array(paint)
+	var order: PackedInt32Array = _strip_order(sizes, layers.size())
+	if not order.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(v.get_canvas_item(), order, corners, colours)
+
+
+# The last strip order made, and for what (_strip_order()).
+static var _order_for := PackedInt32Array()
+static var _order := PackedInt32Array()
+
+
+static func _strip_order(sizes: PackedInt32Array, layers: int) -> PackedInt32Array:
+	"""Which corners make each triangle of _draw_strips(), for lines of these
+	sizes drawn `layers` times - kept while they stay the same."""
+	var key := PackedInt32Array(sizes)
+	key.append(layers)
+	if key == _order_for:
+		return _order
+	var steps: int = 0
+	for n in sizes:
+		steps += n - 1
+	var order := PackedInt32Array()
+	order.resize(steps * 6 * layers)
+	var c: int = 0
+	var o: int = 0
+	for layer in layers:
+		for n in sizes:
+			for i in n - 1:
+				var at: int = c + i * 2
+				order[o] = at
+				order[o + 1] = at + 2
+				order[o + 2] = at + 3
+				order[o + 3] = at
+				order[o + 4] = at + 3
+				order[o + 5] = at + 1
+				o += 6
+			c += n * 2
+	_order_for = key
+	_order = order
+	return order
+
+
+static func _line_length(line: PackedVector2Array) -> float:
+	var length: float = 0.0
+	for i in line.size() - 1:
+		length += line[i].distance_to(line[i + 1])
+	return length
+
+
+static func _along(line: PackedVector2Array, at: float) -> Vector2:
+	"""The point `at` px along a line from its start."""
+	var left: float = at
+	for i in line.size() - 1:
+		var step: float = line[i].distance_to(line[i + 1])
+		if left <= step:
+			return line[i].lerp(line[i + 1], left / maxf(step, 0.0001))
+		left -= step
+	return line[line.size() - 1]
 
 
 func _make_horde() -> void:

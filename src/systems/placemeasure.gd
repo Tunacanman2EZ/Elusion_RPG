@@ -19,13 +19,39 @@ extends Node
 # A child of PerfOverlay (the autoload), so it lives across areas. It counts
 # only while the readout is up, as the readout does; closing the readout
 # stops a measure (cancel()).
+#
+# EVERY AREA (0.194.0). The owner: "if you wanna check the rest of the game
+# can always add new things into the test area also", and of the plan, the
+# button first. tour(), from the Testing Ground's Find the limit ("Every
+# area"): to each of TOUR_AREAS in turn (go_to), TOUR_ARRIVE_MOST to get
+# there (an area that does not come is passed by), then this measure as
+# Measure does it - SETTLE_SECONDS, FRAMES frames - kept as "Every area -
+# " and the place's own label; then back to the Testing Ground (TOUR_HOME,
+# GameState.testing_ground), where Copy results carries them with the
+# sweeps. In God mode the whole way, put back after. The readout's Measure
+# button says how far it is ("Area 2 of 5") and stops it; so does closing
+# the readout. The minigames' own rooms are not on it: a minigame measures
+# itself (measure_label()) while it runs, and its room alone says nothing.
+# AND AGAIN IN THE DARK: an area with 2D lights is measured a second time
+# with every one of them off (TOUR_DARK_LABEL, TOUR_DARK_SETTLE), and they
+# are put back. Measured in the sandbox the lights were about half of the
+# boss rooms' drawing and their draw calls climbed with a fight - but the
+# sandbox draws without a graphics card, so only the owner's PC and phone can
+# say what they cost; the two rows side by side say it.
 
 const SETTLE_SECONDS := 3.0
 const FRAMES := 120
 const KEPT_MOST := 60
 const SAVED_SHOWN := 2.0
+const TOUR_AREAS := ["elusion", "field", "bigfield", "bossarena", "boss"]
+const TOUR_ARRIVE_MOST := 20.0
+const TOUR_HOME := "endless"
+const TOUR_HOME_SPAWN := "endless_entrance"
+const TOUR_LABEL := "Every area - "
+const TOUR_DARK_LABEL := "Every area, lights off - "
+const TOUR_DARK_SETTLE := 1.0
 
-enum Phase { IDLE, SETTLING, MEASURING }
+enum Phase { IDLE, SETTLING, MEASURING, GOING }
 
 var overlay: Node = null
 var save_path: String = "user://limitplaces.json"
@@ -38,6 +64,23 @@ var last_line: String = ""
 var _left: float = 0.0
 var _label: String = ""
 var _saved_left: float = 0.0
+# EVERY AREA: the areas still to go to, the one now ("" - no tour), how many
+# done of how many, and whether God mode was on before.
+var touring: Array = []
+var tour_area: String = ""
+var tour_done: int = 0
+var tour_total: int = 0
+var tour_skipped: int = 0
+var _god_was: bool = false
+# The lights put out for the second measure (AND AGAIN IN THE DARK).
+var _put_out: Array = []
+var tour_dark: bool = true
+# Seams for the suite: how it travels, where it is, and whether it has a
+# player there yet.
+var go_to: Callable = Callable(AreaRegistry, "go_to")
+var area_now: Callable = Callable(AreaRegistry, "current_area_id")
+var arrived: Callable = Callable(self, "_player_here")
+var lights_now: Callable = Callable(self, "_area_lights")
 
 
 func _ready() -> void:
@@ -46,7 +89,11 @@ func _ready() -> void:
 
 
 func start() -> void:
-	"""Measure here: settle, then FRAMES frames of the game's own work."""
+	"""Measure here: settle, then FRAMES frames of the game's own work. While
+	a tour goes, the button stops it."""
+	if tour_area != "":
+		cancel()
+		return
 	if phase != Phase.IDLE:
 		return
 	_label = str(label_now.call()) if label_now.is_valid() else place_label(get_tree())
@@ -59,11 +106,90 @@ func start() -> void:
 func cancel() -> void:
 	phase = Phase.IDLE
 	_saved_left = 0.0
+	if tour_area != "":
+		_tour_end(false)
 	set_process(false)
+
+
+func tour(areas: Array = TOUR_AREAS) -> bool:
+	"""EVERY AREA: measure each of `areas` in turn, then home. False when a
+	measure or a tour is already going."""
+	if phase != Phase.IDLE or tour_area != "" or areas.is_empty():
+		return false
+	touring = areas.duplicate()
+	tour_total = areas.size()
+	tour_done = 0
+	tour_skipped = 0
+	_god_was = GameState.god_mode
+	GameState.god_mode = true
+	# It counts only while the readout is up.
+	if overlay != null and overlay.has_method("set_shown") and not bool(overlay.call("is_shown")):
+		overlay.call("set_shown", true)
+	_tour_next()
+	return true
+
+
+func _tour_next() -> void:
+	if touring.is_empty():
+		_tour_end(true)
+		return
+	tour_area = str(touring.pop_front())
+	phase = Phase.GOING
+	_left = TOUR_ARRIVE_MOST
+	_saved_left = 0.0
+	set_process(true)
+	if str(area_now.call()) != tour_area:
+		GameState.next_spawn_id = ""
+		go_to.call(tour_area)
+
+
+func _area_lights() -> Array:
+	var scene: Node = get_tree().current_scene if get_tree() != null else null
+	return scene.find_children("*", "Light2D", true, false) if scene != null else []
+
+
+func _lights_out() -> bool:
+	"""Every 2D light of the area off, kept to put back; false when it has none."""
+	_put_out = []
+	for light in lights_now.call():
+		if light is Light2D and (light as Light2D).enabled:
+			(light as Light2D).enabled = false
+			_put_out.append(light)
+	return not _put_out.is_empty()
+
+
+func _lights_back() -> void:
+	for light in _put_out:
+		if is_instance_valid(light):
+			(light as Light2D).enabled = true
+	_put_out = []
+
+
+func _tour_end(home: bool) -> void:
+	_lights_back()
+	tour_area = ""
+	touring = []
+	GameState.god_mode = _god_was
+	if not home:
+		last_line = "Every area: stopped, %d of %d measured." % [tour_done, tour_total]
+		return
+	phase = Phase.IDLE
+	_saved_left = SAVED_SHOWN
+	last_line = "Every area: %d of %d measured%s - Copy results in the Testing Ground." % [tour_done, tour_total,
+		(", %d did not come" % tour_skipped) if tour_skipped > 0 else ""]
+	GameState.testing_ground = true
+	GameState.next_spawn_id = TOUR_HOME_SPAWN
+	go_to.call(TOUR_HOME)
+
+
+func _player_here() -> bool:
+	return get_tree() != null and get_tree().get_first_node_in_group(&"player") != null
 
 
 func word() -> String:
 	"""What the readout's button says now."""
+	if tour_area != "":
+		return "Area %d of %d%s" % [tour_done + tour_skipped + 1, tour_total, ", dark" if not _put_out.is_empty() else ""]
 	match phase:
 		Phase.SETTLING:
 			return "Wait %d" % ceili(maxf(_left, 0.0))
@@ -74,6 +200,15 @@ func word() -> String:
 
 func _process(delta: float) -> void:
 	match phase:
+		Phase.GOING:
+			if str(area_now.call()) == tour_area and bool(arrived.call()):
+				phase = Phase.SETTLING
+				_left = SETTLE_SECONDS
+				return
+			_left -= delta
+			if _left <= 0.0:
+				tour_skipped += 1
+				_tour_next()
 		Phase.SETTLING:
 			_left -= delta
 			if _left <= 0.0 and overlay != null:
@@ -81,6 +216,20 @@ func _process(delta: float) -> void:
 				phase = Phase.MEASURING
 		Phase.MEASURING:
 			if overlay != null and int(overlay.call("work_frames")) >= FRAMES:
+				if tour_area != "":
+					# Named now, with what came to meet it counted.
+					var dark: bool = not _put_out.is_empty()
+					keep((TOUR_DARK_LABEL if dark else TOUR_LABEL)
+						+ (str(label_now.call()) if label_now.is_valid() else place_label(get_tree())),
+						overlay.call("work_stats", FRAMES))
+					if not dark and tour_dark and _lights_out():
+						phase = Phase.SETTLING
+						_left = TOUR_DARK_SETTLE
+						return
+					_lights_back()
+					tour_done += 1
+					_tour_next()
+					return
 				keep(_label, overlay.call("work_stats", FRAMES))
 				phase = Phase.IDLE
 				_saved_left = SAVED_SHOWN

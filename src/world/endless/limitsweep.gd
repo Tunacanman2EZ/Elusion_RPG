@@ -40,6 +40,9 @@ extends Node
 # one by one, and its fight part by part, from bossbench.gd, which says how.
 # EVERY ARENA EFFECT (0.176.1): each elemental boss's arena whole, and each of
 # its effects alone, from arenabench.gd.
+# EVERY AREA (0.194.0): not a sweep - the readout's Measure taken to each
+# area in turn and back here (placemeasure.gd tour()), so every place's own
+# cost comes with the rest in Copy results.
 
 const GmSpawner := preload("res://src/world/gmspawner.gd")
 const PlaceMeasure := preload("res://src/systems/placemeasure.gd")
@@ -58,6 +61,7 @@ const EVERY_EFFECT := "every effect"
 const EVERY_BOSS := "every boss attack"
 const BOSS_PHASES := "the crowned's phases"
 const EVERY_ARENA := "every arena effect"
+const EVERY_AREA := "every area"
 const STEP := 10
 const BOSS_STEP := 1
 const HORDE_STEP := 250
@@ -239,6 +243,13 @@ static func targets_for(choice: String, chosen: int) -> Array:
 
 func begin(choice: String, chosen: int) -> void:
 	if running():
+		return
+	if choice == EVERY_AREA:
+		var measure: Node = PerfOverlay.place_measure
+		if measure != null and bool(measure.call("tour")):
+			status = "Every area: off to %d places, a measure each, then back here. Stop it with Measure on the readout." \
+				% PlaceMeasure.TOUR_AREAS.size()
+		paint()
 		return
 	queue = targets_for(choice, chosen)
 	queue_size = queue.size()
@@ -707,7 +718,7 @@ func build(into: VBoxContainer, width: float) -> void:
 	head.add_theme_color_override("font_color", COLOUR)
 	head.add_theme_font_size_override("font_size", 12)
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
-	head.tooltip_text = "Brings more and more of one monster round you (in God mode, in the middle) until the work reaches %d%% of the budget:\nwhat one costs, and how many fit. Stand still - or fight, to count your attacks too.\nEvery shot and Every effect do the same with shots in the air and effects a second;\nEvery boss attack the Crowned's attacks one by one, and The Crowned's phases its fight part by part;\nEvery arena effect each elemental boss's arena, whole and effect by effect." \
+	head.tooltip_text = "Brings more and more of one monster round you (in God mode, in the middle) until the work reaches %d%% of the budget:\nwhat one costs, and how many fit. Stand still - or fight, to count your attacks too.\nEvery shot and Every effect do the same with shots in the air and effects a second;\nEvery boss attack the Crowned's attacks one by one, and The Crowned's phases its fight part by part;\nEvery arena effect each elemental boss's arena, whole and effect by effect;\nEvery area the readout's Measure in each area in turn, then back here." \
 		% roundi(LIMIT_AT * 100.0)
 	into.add_child(head)
 	var row := HBoxContainer.new()
@@ -731,6 +742,7 @@ func build(into: VBoxContainer, width: float) -> void:
 	_add_pick("Every boss attack (%d)" % BossBench.attacks().size(), EVERY_BOSS)
 	_add_pick("The Crowned's phases (%d)" % BossBench.phases().size(), BOSS_PHASES)
 	_add_pick("Every arena effect (%d)" % ArenaBench.arenas().size(), EVERY_ARENA)
+	_add_pick("Every area (%d)" % PlaceMeasure.TOUR_AREAS.size(), EVERY_AREA)
 	for entry in listed:
 		_add_pick(str(entry["label"]), str(entry["path"]))
 	_picker.item_selected.connect(_on_picked)

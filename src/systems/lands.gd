@@ -62,11 +62,21 @@ var swell: int = 1
 # A dial is acted on DIAL_SETTLE_SECONDS after it changed ("since", on the
 # server's clock): the server's books hear it first, so nothing built or
 # raised for it is a monster they cannot account for.
-const DIAL_SETTLE_SECONDS := 15
+#
+# THE COUNTDOWN (0.194.0; the owner: "need a countdown global for enemy
+# change in difficulty"): a minute now, and the server says when it lands
+# ("lands") and what stands until then ("from"): the monsters stay as they
+# were for that minute (before, an area went plain while it waited), every
+# player online sees it count down at the top of the screen wherever they
+# are (characterhud.gd, countdowns()), and a banner when it lands. The HUD's
+# clock asks check_dials() every second, so it lands on the second, not at
+# the next poll. 60 here only for a server that does not say "lands".
+const DIAL_SETTLE_SECONDS := 60
 const MORE_MOST := 16
 const TOUGHER_MOST := 300
+# {area id: [more, tougher, since, lands, from more, from tougher]}.
 var dials: Dictionary = {}
-# What the monsters acted on at the last poll (acting_dials()).
+# What the monsters acted on at the last look (acting_dials()).
 var _acting_was: Dictionary = {}
 # The server's clock minus this one's, so a countdown is the server's.
 var _clock_offset: int = 0
@@ -98,7 +108,8 @@ func apply(data: Variant) -> bool:
 		xp = clampf(float(said.get("xp", 0.0)), 0.0, 1.0) if _number(said.get("xp")) else 0.0
 		swell = clampi(int(said.get("swell", 1)), 1, 4) if _number(said.get("swell")) else 1
 	# A DIAL SETTLING IS A CHANGE TOO: the poll that finds one has waited its
-	# DIAL_SETTLE_SECONDS says so, and the monsters act on it then.
+	# DIAL_SETTLE_SECONDS says so - or, sooner, check_dials() on the HUD's
+	# clock - and the monsters act on it then.
 	var acting: Dictionary = acting_dials()
 	var acted: Dictionary = _acting_was
 	_acting_was = acting
@@ -135,9 +146,20 @@ static func _number(value: Variant) -> bool:
 	return value is int or value is float
 
 
+func check_dials() -> void:
+	"""The HUD's clock, every second (0.194.0): a countdown that has run out
+	is acted on now - Lands.changed, as a poll that found it would."""
+	var acting: Dictionary = acting_dials()
+	if acting != _acting_was:
+		_acting_was = acting
+		changed.emit()
+
+
 static func _read_dials(value: Variant) -> Dictionary:
-	"""{area id: [more, tougher, since]} from the poll's "dials", each held to
-	what it may be; {} for none or anything unreadable."""
+	"""{area id: [more, tougher, since, lands, from more, from tougher]} from
+	the poll's "dials", each held to what it may be; {} for none or anything
+	unreadable. No "lands" (a server before 0.194.0): DIAL_SETTLE_SECONDS
+	after "since"; no "from": plain until then."""
 	var out: Dictionary = {}
 	if not (value is Dictionary):
 		return out
@@ -148,37 +170,49 @@ static func _read_dials(value: Variant) -> Dictionary:
 		var more: int = clampi(int(dial.get("more", 1)), 1, MORE_MOST) if _number(dial.get("more")) else 1
 		var tougher: int = clampi(int(dial.get("tougher", 0)), 0, TOUGHER_MOST) if _number(dial.get("tougher")) else 0
 		var since: int = int(dial.get("since", 0)) if _number(dial.get("since")) else 0
-		if more > 1 or tougher > 0:
-			out[area] = [more, tougher, since]
+		var lands: int = int(dial.get("lands")) if _number(dial.get("lands")) else since + DIAL_SETTLE_SECONDS
+		var was: Dictionary = dial.get("from") if dial.get("from") is Dictionary else {}
+		var from_more: int = clampi(int(was.get("more", 1)), 1, MORE_MOST) if _number(was.get("more")) else 1
+		var from_tougher: int = clampi(int(was.get("tougher", 0)), 0, TOUGHER_MOST) if _number(was.get("tougher")) else 0
+		if more > 1 or tougher > 0 or from_more > 1 or from_tougher > 0:
+			out[area] = [more, tougher, since, lands, from_more, from_tougher]
 	return out
 
 
 func acting_dials() -> Dictionary:
-	"""{area id: [more, tougher]} for each dial settled - what the monsters
-	act on now."""
+	"""{area id: [more, tougher]} for each area not plain - what the monsters
+	act on now: the dial once settled, what stood before it until then."""
 	var out: Dictionary = {}
 	for area in dials:
-		if _settled(dials[area]):
-			out[area] = [dials[area][0], dials[area][1]]
+		var acting: Array = _acting(dials[area])
+		if acting != [1, 0]:
+			out[area] = acting
 	return out
 
 
 func _settled(dial: Array) -> bool:
-	return now() - int(dial[2]) >= DIAL_SETTLE_SECONDS
+	return now() >= int(dial[3])
+
+
+func _acting(dial: Array) -> Array:
+	"""[more, tougher] a dial has the monsters act on now; [1, 0] for none."""
+	if dial.size() != 6:
+		return [1, 0]
+	return [int(dial[0]), int(dial[1])] if _settled(dial) else [int(dial[4]), int(dial[5])]
 
 
 func more_for(area_id: String) -> int:
 	"""How many of each placed monster stand at its place in this area: the
-	owner's "more", once settled; 1 for none."""
-	var dial: Array = dials.get(area_id, [])
-	return int(dial[0]) if dial.size() == 3 and _settled(dial) else 1
+	owner's "more", once settled - what stood before it until then; 1 for
+	none."""
+	return int(_acting(dials.get(area_id, []))[0])
 
 
 func tougher_for(area_id: String) -> float:
 	"""How many times the health, and the hits, of every monster in this area:
-	1 + the owner's "tougher" once settled; 1.0 for none."""
-	var dial: Array = dials.get(area_id, [])
-	return 1.0 + float(dial[1]) / 100.0 if dial.size() == 3 and _settled(dial) else 1.0
+	1 + the owner's "tougher" once settled - what stood before it until
+	then; 1.0 for none."""
+	return 1.0 + float(_acting(dials.get(area_id, []))[1]) / 100.0
 
 
 func tougher_here() -> float:
@@ -190,7 +224,62 @@ func dial_waiting(area_id: String) -> int:
 	"""Seconds until a just-changed dial is acted on here; 0 when it is (or
 	there is none)."""
 	var dial: Array = dials.get(area_id, [])
-	return maxi(0, DIAL_SETTLE_SECONDS - (now() - int(dial[2]))) if dial.size() == 3 else 0
+	return maxi(0, int(dial[3]) - now()) if dial.size() == 6 else 0
+
+
+func countdowns() -> Array[Dictionary]:
+	"""Every dial counting down (0.194.0), the soonest first: {area, seconds,
+	lands, more, tougher, from_more, from_tougher} - one changed to what
+	stands already counts nothing."""
+	var out: Array[Dictionary] = []
+	for area in dials:
+		var dial: Array = dials[area]
+		if dial.size() != 6 or _settled(dial) or [dial[0], dial[1]] == [dial[4], dial[5]]:
+			continue
+		out.append({"area": String(area), "seconds": maxi(0, int(dial[3]) - now()), "lands": int(dial[3]),
+			"more": int(dial[0]), "tougher": int(dial[1]), "from_more": int(dial[4]), "from_tougher": int(dial[5])})
+	out.sort_custom(_soonest)
+	return out
+
+
+static func _soonest(a: Dictionary, b: Dictionary) -> bool:
+	return int(a["seconds"]) < int(b["seconds"]) \
+		or (int(a["seconds"]) == int(b["seconds"]) and String(a["area"]) < String(b["area"]))
+
+
+static func dial_way(entry: Dictionary) -> int:
+	"""+1 harder (nothing went down), -1 easier (nothing went up), 0 both."""
+	var up: bool = int(entry["more"]) > int(entry["from_more"]) or int(entry["tougher"]) > int(entry["from_tougher"])
+	var down: bool = int(entry["more"]) < int(entry["from_more"]) or int(entry["tougher"]) < int(entry["from_tougher"])
+	return 0 if up and down else (1 if up else -1)
+
+
+static func dial_words(more: int, tougher: int) -> String:
+	"""What a dial makes of an area's monsters: "x4 monsters, 150% tougher",
+	"x4 monsters", "150% tougher" - or "back to normal"."""
+	var parts: PackedStringArray = []
+	if more > 1:
+		parts.append("x%d monsters" % more)
+	if tougher > 0:
+		parts.append("%d%% tougher" % tougher)
+	return ", ".join(parts) if not parts.is_empty() else "back to normal"
+
+
+static func countdown_line(entry: Dictionary, area_name: String) -> String:
+	"""The top of the screen while it counts down: "Big Field gets harder in
+	0:42 - x4 monsters, 150% tougher"."""
+	var way: int = dial_way(entry)
+	var seconds: int = maxi(0, int(entry["seconds"]))
+	return "%s %s in %d:%02d - %s" % [area_name, "gets harder" if way > 0 else ("gets easier" if way < 0 else "changes"),
+		floori(seconds / 60.0), seconds % 60, dial_words(int(entry["more"]), int(entry["tougher"]))]
+
+
+static func landed_banner(entry: Dictionary, area_name: String) -> PackedStringArray:
+	"""[title, subtitle] across the screen when it lands."""
+	var way: int = dial_way(entry)
+	var words: String = dial_words(int(entry["more"]), int(entry["tougher"]))
+	return PackedStringArray(["%s %s" % [area_name.to_upper(), "GROWS HARDER" if way > 0 else ("GROWS EASIER" if way < 0 else "CHANGES")],
+		"Its monsters are back to normal." if words == "back to normal" else "Now: %s." % words])
 
 
 func now() -> int:

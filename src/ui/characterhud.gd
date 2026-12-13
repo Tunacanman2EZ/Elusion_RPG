@@ -707,6 +707,8 @@ func _process(_delta: float) -> void:
 		_paint_event_chip()
 		# And the meal's minutes and seconds (0.74.0).
 		_paint_food_chip()
+		# And the difficulty dials' countdown (0.194.0).
+		_paint_dial_countdown()
 
 	# THE BAR: what is open lit, Shop grey away from a counter (0.113.0).
 	_paint_the_bar(_delta)
@@ -1862,7 +1864,7 @@ func _build_message_box() -> void:
 # "update" (0.173.0): a newer version is live - "An update has been made.
 # Refresh your browser."
 # Under the trade (somebody waiting now), over PvP (which can last all day).
-const STATUS_PRIORITY := ["connection", "maintenance", "trade", "update", "pvp"]
+const STATUS_PRIORITY := ["connection", "maintenance", "trade", "update", "pvp", "dials"]
 const UPDATE_COLOUR := Color(0.95, 0.82, 0.45)
 
 # HOW LONG WITHOUT THE SERVER BEFORE THE PLAYER IS TOLD.
@@ -2913,6 +2915,22 @@ var world_chip: PanelContainer = null
 var world_label: Label = null
 var _world_chip_clock: float = 0.0
 
+# THE DIFFICULTY COUNTDOWN (0.194.0; the owner: "need a countdown global for
+# enemy change in difficulty"). When the owner turns an area's dial, every
+# player online - in that area or not - sees on the status strip how long
+# until its monsters change and what they change to ("Big Field gets harder
+# in 0:42 - x4 monsters, 150% tougher"), counting down each second, and a
+# banner across the screen when it lands. Last on the strip: anything wrong
+# says so first. One line, the soonest; the server gives a minute
+# (Lands.countdowns()). A countdown seen that stops before its time - the
+# owner put it back as it was - lands nothing and says nothing.
+const DIAL_HARDER_COLOUR := Color(1.0, 0.72, 0.36)
+const DIAL_EASIER_COLOUR := Color(0.55, 0.86, 0.6)
+const DIAL_CHANGES_COLOUR := Color(0.9, 0.85, 0.7)
+# {area: the countdown last seen for it}, to know one that landed.
+var _dial_counting: Dictionary = {}
+var _dial_line: String = ""
+
 
 func _read_world(data: Variant) -> bool:
 	"""The poll's "world" into Lands. True if a new stir began."""
@@ -2976,6 +2994,42 @@ func _paint_world_chip() -> void:
 	if style != null:
 		style.border_color = colour
 	_place_world_chip()
+
+
+func _paint_dial_countdown() -> void:
+	"""Once a second: a countdown run out is acted on (Lands.check_dials()),
+	the soonest still running is on the strip, and one that landed since
+	the last second gets its banner."""
+	Lands.check_dials()
+	var running: Array[Dictionary] = Lands.countdowns()
+	var still: Dictionary = {}
+	for entry in running:
+		still[entry["area"]] = entry
+	for area in _dial_counting.keys():
+		if still.has(area):
+			continue
+		var seen: Dictionary = _dial_counting[area]
+		_dial_counting.erase(area)
+		if Lands.now() >= int(seen["lands"]):
+			var words: PackedStringArray = Lands.landed_banner(seen, AreaRegistry.display_name(String(area)))
+			show_mythic_banner(words[0], words[1], false, _dial_colour(seen))
+	for area in still:
+		_dial_counting[area] = still[area]
+	var line: String = ""
+	var colour: Color = DIAL_CHANGES_COLOUR
+	if not running.is_empty():
+		line = Lands.countdown_line(running[0], AreaRegistry.display_name(String(running[0]["area"])))
+		if running.size() > 1:
+			line += " (+%d more)" % (running.size() - 1)
+		colour = _dial_colour(running[0])
+	if line != _dial_line:
+		_dial_line = line
+		set_world_status("dials", line, colour)
+
+
+func _dial_colour(entry: Dictionary) -> Color:
+	var way: int = Lands.dial_way(entry)
+	return DIAL_HARDER_COLOUR if way > 0 else (DIAL_EASIER_COLOUR if way < 0 else DIAL_CHANGES_COLOUR)
 
 
 func _place_world_chip() -> void:

@@ -5556,39 +5556,42 @@ func _test_the_crowned_falls_apart() -> void:
 		if str(hz["k"]) == "laser":
 			beams.append(hz)
 	var wheel_from: Vector2 = phases.call("wheel_eye")
-	var at_me: float = (body.global_position - wheel_from).angle()
 	var gap: float = phases.call("wheel_gap")
-	var nearest: float = PI
-	for arm in Phases.WHEEL_ARMS:
-		nearest = minf(nearest, absf(wrapf(float(phases.get("wheel_angle")) + gap * float(arm) - at_me, -PI, PI)))
-	check("  under a half: the Trap - the floor whole again, a horde from the Endless filling (%d of %d; %d on a phone) and the Crowned's hunting wheel, %d arms, you mid-gap (%.2f from the nearest)"
-		% [alive, Phases.HORDE_CROWD, on_phone, Phases.WHEEL_ARMS, nearest],
+	var opened_far: float = float(phases.call("wheel_distance", body.global_position))
+	check("  under a half: the Trap - the floor whole again, a horde from the Endless filling (%d of %d; %d on a phone) and the Crowned's hunting wheel, %d beams, its first shape %s, opened with you %.0f px from the nearest"
+		% [alive, Phases.HORDE_CROWD, on_phone, Phases.WHEEL_ARMS, phases.get("wheel_shape"), opened_far],
 		int(phases.get("phase")) == 3 and floor_back and horde != null and horde.get_parent() == room.get_node("ysortworld/groundeffects")
 		and alive > 50 and alive <= Phases.HORDE_CROWD and on_phone == Phases.HORDE_PHONE
 		and beams.is_empty() and int(phases.get("lasers_cast")) == 1 and is_equal_approx(float(phases.get("wheel_t")), 0.016)
-		and Phases.WHEEL_ARMS == 5 and absf(nearest - gap * 0.5) < 0.001 and int(phases.call("wheel_touches", body.global_position)) == -1)
+		and Phases.WHEEL_ARMS == 5
+		and str(phases.get("wheel_shape")) == str(Phases.WHEEL_SHAPES[(int(phases.get("wheels")) - 1) % Phases.WHEEL_SHAPES.size()])
+		and opened_far > (Phases.WHEEL_HALF + Phases.WHEEL_SLACK) * 2.0 and int(phases.call("wheel_touches", body.global_position)) == -1)
 	# THE HUNTING WHEEL (0.134.7): still and harmless through the warning;
-	# the arm coming at you creeps from WHEEL_SLOW and lunges to WHEEL_FAST
-	# where you stand, both under a walk; it eases through a stop when it
-	# turns back; an arm on you burns every tick, a gap misses; every arm
-	# reaches the wall, and it ends.
+	# it creeps from WHEEL_SLOW and lunges to WHEEL_FAST where you stand as a
+	# beam nears you, both under a walk; it eases through a stop when it
+	# turns back; a beam on you burns every tick, a gap misses; every beam
+	# ends at the wall, and it ends. (Read with the lightning's bolts.)
+	phases.set("wheel_shape", "lightning")
+	var on_me: float = _wheel_angle_for(phases, body.global_position, true)
+	var off_me: float = _wheel_angle_for(phases, body.global_position, false)
 	var hits_at: int = int(lands.get("env_hits"))
-	phases.set("wheel_angle", at_me)
+	phases.set("wheel_angle", on_me)
 	lands.set("_touch_left", 0.0)
 	phases.call("step", 0.1, 0.4)
 	var held_in_warning: bool = (int(lands.get("env_hits")) == hits_at and float(phases.get("wheel_spin")) == 0.0
-		and is_equal_approx(float(phases.get("wheel_angle")), at_me) and float(phases.get("wheel_t")) < Phases.WHEEL_WARN)
+		and is_equal_approx(float(phases.get("wheel_angle")), on_me) and float(phases.get("wheel_t")) < Phases.WHEEL_WARN)
 	var reach: float = body.global_position.distance_to(wheel_from)
+	var pace: float = float(Phases.WHEEL_PACE["lightning"])
 	phases.set("wheel_dir", 1.0)
-	phases.set("wheel_angle", at_me - 0.02)
-	var lunge: float = float(phases.call("wheel_target", body.global_position))
-	phases.set("wheel_angle", at_me + 0.02)
-	var creep: float = float(phases.call("wheel_target", body.global_position))
-	var paced: bool = (lunge > 0.0 and creep > 0.0 and lunge * reach > Phases.WHEEL_FAST - 2.0 and lunge * reach <= Phases.WHEEL_FAST + 0.01
-		and creep * reach < Phases.WHEEL_SLOW + 2.0 and creep * reach >= Phases.WHEEL_SLOW - 0.01 and Phases.WHEEL_FAST < 90.0)
+	phases.set("wheel_angle", on_me)
+	var lunge: float = float(phases.call("wheel_target", body.global_position)) * reach
+	phases.set("wheel_angle", off_me)
+	var creep: float = float(phases.call("wheel_target", body.global_position)) * reach
+	var paced: bool = (lunge > Phases.WHEEL_FAST * pace - 2.0 and lunge <= Phases.WHEEL_FAST * pace + 0.01
+		and creep >= Phases.WHEEL_SLOW * pace - 0.01 and creep < lunge - 10.0 and Phases.WHEEL_FAST < 90.0)
 	phases.set("wheel_t", Phases.WHEEL_WARN)
 	phases.set("wheel_spin", 0.0)
-	phases.set("wheel_angle", at_me + gap * 0.5)
+	phases.set("wheel_angle", off_me)
 	phases.set("_wheel_flip_left", 99.0)
 	phases.call("step", 0.1, 0.4)
 	var spin_now: float = float(phases.get("wheel_spin"))
@@ -5597,39 +5600,112 @@ func _test_the_crowned_falls_apart() -> void:
 	phases.call("step", 0.016, 0.4)
 	var flipped: bool = (float(phases.get("wheel_dir")) == -1.0 and float(phases.get("_wheel_flip_left")) >= Phases.WHEEL_FLIP_LEAST - 0.02
 		and float(phases.get("wheel_spin")) < spin_now)
-	phases.set("wheel_angle", at_me)
+	phases.set("wheel_angle", on_me)
 	phases.set("wheel_spin", 0.0)
 	phases.set("_wheel_hit_left", 0.0)
 	lands.set("_touch_left", 0.0)
 	phases.call("step", 0.016, 0.4)
 	var burned_once: bool = int(lands.get("env_hits")) == hits_at + 1
-	phases.set("wheel_angle", at_me)
+	phases.set("wheel_angle", on_me)
 	phases.set("wheel_spin", 0.0)
 	lands.set("_touch_left", 0.0)
 	phases.call("step", 0.1, 0.4)
 	var ticked: bool = int(lands.get("env_hits")) == hits_at + 1
-	phases.set("wheel_angle", at_me)
+	phases.set("wheel_angle", on_me)
 	phases.set("wheel_spin", 0.0)
 	phases.set("_wheel_hit_left", 0.005)
 	lands.set("_touch_left", 0.0)
 	phases.call("step", 0.016, 0.4)
 	ticked = ticked and int(lands.get("env_hits")) == hits_at + 2
-	phases.set("wheel_angle", at_me + gap * 0.5)
+	phases.set("wheel_angle", off_me)
 	phases.set("wheel_spin", 0.0)
 	phases.set("_wheel_hit_left", 0.0)
 	lands.set("_touch_left", 0.0)
 	phases.call("step", 0.016, 0.4)
 	var missed: bool = int(lands.get("env_hits")) == hits_at + 2
 	var reaches_wall: bool = true
-	for arm in Phases.WHEEL_ARMS:
-		var end_at: Vector2 = phases.call("wheel_end", arm)
-		reaches_wall = reaches_wall and (phases.get("room") as Rect2).grow(1.0).has_point(end_at) and end_at.distance_to(wheel_from) > 50.0
+	var the_room: Rect2 = phases.get("room")
+	for k in (phases.call("wheel_lines") as Array).size():
+		var end_at: Vector2 = phases.call("wheel_end", k)
+		var to_edge: float = minf(minf(absf(end_at.x - the_room.position.x), absf(end_at.x - the_room.end.x)),
+			minf(absf(end_at.y - the_room.position.y), absf(end_at.y - the_room.end.y)))
+		reaches_wall = reaches_wall and the_room.grow(1.0).has_point(end_at) and to_edge < 1.5
 	phases.set("wheel_t", Phases.WHEEL_WARN + Phases.WHEEL_SECONDS - 0.01)
 	phases.call("step", 0.05, 0.4)
-	check("  the wheel hunts you: the coming arm creeps at %.1f and lunges at %.1f px a second where you stand (a walk is 90); still through the warning, eases to %.3f, turns back, burns in an arm every tick, misses in a gap, every arm to the wall, and ends"
-		% [creep * reach, lunge * reach, spin_now],
+	check("  the wheel hunts you: it creeps at %.1f and lunges at %.1f px a second where you stand (a walk is 90); still through the warning, eases to %.3f, turns back, burns in a beam every tick, misses in a gap, every bolt to the wall, and ends"
+		% [creep, lunge, spin_now],
 		held_in_warning and paced and eased and flipped and burned_once and ticked and missed and reaches_wall
-		and float(phases.get("wheel_t")) < 0.0)
+		and float(phases.get("wheel_t")) < 0.0, [held_in_warning, paced, eased, flipped, burned_once, ticked, missed, reaches_wall])
+	# FOUR SHAPES (0.194.0, the owner: "my bosses beams are to much like
+	# darza", "give me some odd shapes", "i like efgh"): each wheel the next
+	# of lightning, petals, antlers and a pentagram; what burns is drawn;
+	# petals and the star breathe; no shape's turn crosses you past a walk.
+	var first_wheel: int = int(phases.get("wheels"))
+	var seen_shapes: Array = []
+	var shaped: Array = []
+	var points_most: int = 0
+	var ceiling: float = 0.0
+	var worst: float = 0.0
+	for k in Phases.WHEEL_SHAPES.size():
+		phases.call("begin_wheel", body)
+		var shape: String = str(phases.get("wheel_shape"))
+		seen_shapes.append(shape)
+		phases.set("wheel_t", Phases.WHEEL_WARN + 0.5)
+		var lines: Array = phases.call("wheel_lines")
+		var eye: Vector2 = phases.call("wheel_eye")
+		var points: int = 0
+		for line in lines:
+			points += (line as PackedVector2Array).size()
+		points_most = maxi(points_most, points)
+		var line0: PackedVector2Array = lines[0]
+		var on_line: Vector2 = line0[0].lerp(line0[1], 0.5)
+		var ok: bool = int(phases.call("wheel_touches", on_line)) >= 0
+		match shape:
+			"lightning":
+				ok = ok and lines.size() == Phases.WHEEL_ARMS and (line0[0] as Vector2).distance_to(eye) < 0.5 and line0.size() > 4
+			"petals":
+				var looped: bool = false
+				for line in lines:
+					var l: PackedVector2Array = line
+					looped = looped or (l[0].distance_to(eye) < 0.5 and l[l.size() - 1].distance_to(eye) < 0.5)
+				ok = ok and lines.size() >= Phases.WHEEL_ARMS and looped
+			"antlers":
+				ok = ok and lines.size() >= Phases.WHEEL_ARMS * 2
+			"star":
+				var clear: bool = true
+				for line in lines:
+					var l: PackedVector2Array = line
+					clear = clear and eye.distance_to(Geometry2D.get_closest_point_to_segment(eye, l[0], l[l.size() - 1])) > 30.0
+				ok = ok and lines.size() == Phases.WHEEL_ARMS and clear
+		shaped.append(ok)
+		phases.set("wheel_dir", 1.0)
+		phases.set("wheel_angle", _wheel_angle_for(phases, body.global_position, true))
+		var turned: float = float(phases.call("wheel_target", body.global_position)) * reach
+		ceiling = maxf(ceiling, turned)
+		var breath: float = 0.0
+		if shape == "petals":
+			breath = Phases.PETAL_REACH * (1.0 - Phases.PETAL_LEAST) * 0.5 * Phases.PETAL_BREATH
+		elif shape == "star":
+			breath = Phases.STAR_REACH * (1.0 - Phases.STAR_LEAST) * 0.5 * Phases.STAR_BREATH
+		worst = maxf(worst, turned + breath)
+	var turn_of: Array = []
+	for k in Phases.WHEEL_SHAPES.size():
+		turn_of.append(Phases.WHEEL_SHAPES[(first_wheel + k) % Phases.WHEEL_SHAPES.size()])
+	phases.set("wheel_shape", "petals")
+	phases.set("wheel_t", 0.0)
+	var petal_whole: float = float(phases.call("wheel_breath", Phases.PETAL_LEAST, Phases.PETAL_BREATH))
+	phases.set("wheel_t", PI / Phases.PETAL_BREATH)
+	var petal_in: float = float(phases.call("wheel_breath", Phases.PETAL_LEAST, Phases.PETAL_BREATH))
+	phases.set("wheel_t", PI / Phases.STAR_BREATH)
+	var star_in: float = float(phases.call("wheel_breath", Phases.STAR_LEAST, Phases.STAR_BREATH))
+	var breath_fast: float = maxf(Phases.PETAL_REACH * (1.0 - Phases.PETAL_LEAST) * 0.5 * Phases.PETAL_BREATH,
+		Phases.STAR_REACH * (1.0 - Phases.STAR_LEAST) * 0.5 * Phases.STAR_BREATH)
+	check("  four shapes, a wheel each in turn (%s), each burning where it is drawn, the petals and the star breathing (to %.1f and %.1f), at most %d points to draw, no turn crossing you past %.0f px a second, nor a turn and a breath (%.0f the most of it) past %.0f - under a walk"
+		% [", ".join(seen_shapes), petal_in, star_in, points_most, ceiling, breath_fast, worst],
+		seen_shapes == turn_of and shaped.all(func(x: bool) -> bool: return x) and is_equal_approx(petal_whole, 1.0)
+		and is_equal_approx(petal_in, Phases.PETAL_LEAST) and is_equal_approx(star_in, Phases.STAR_LEAST)
+		and points_most < 200 and ceiling <= Phases.WHEEL_FAST + 0.01 and worst < 90.0,
+		[seen_shapes, turn_of, shaped])
 	# ---- the Tear --------------------------------------------------------------------
 	lands.set("hazards", [])
 	# A wheel turning when the Trap ends fades out with it (0.134.9: it was
@@ -5639,7 +5715,7 @@ func _test_the_crowned_falls_apart() -> void:
 	var wheel_hits_were: int = int(lands.get("env_hits"))
 	phases.call("step", 0.016, 0.2)
 	var wheel_fading: bool = float(phases.get("wheel_t")) >= Phases.WHEEL_WARN + Phases.WHEEL_SECONDS - Phases.WHEEL_FADE
-	phases.set("wheel_angle", (body.global_position - (phases.call("wheel_eye") as Vector2)).angle())
+	phases.set("wheel_angle", _wheel_angle_for(phases, body.global_position, true))
 	lands.set("_touch_left", 0.0)
 	phases.set("_wheel_hit_left", 0.0)
 	phases.call("step", Phases.WHEEL_FADE + 0.02, 0.2)
@@ -6073,3 +6149,20 @@ func _test_a_phone_on_its_side_fills_it() -> void:
 	check("  at 16:9 exactly where they always were", unmoved, seen)
 	check("  and at 20:9 or 21.6:9 the same distance from the hotbar as at 16:9", kept_together, seen)
 	print("  a phone on its side fills it: done")
+
+
+func _wheel_angle_for(phases: Node, at: Vector2, nearest: bool) -> float:
+	"""The final boss's wheel angle, of 180 across a gap, that lays a beam
+	nearest `at` (or leaves it furthest off)."""
+	var gap: float = phases.call("wheel_gap")
+	var was: float = phases.get("wheel_angle")
+	var best: float = was
+	var best_d: float = INF if nearest else -1.0
+	for k in 180:
+		phases.set("wheel_angle", was + gap * float(k) / 180.0)
+		var d: float = float(phases.call("wheel_distance", at))
+		if (nearest and d < best_d) or (not nearest and d > best_d):
+			best_d = d
+			best = float(phases.get("wheel_angle"))
+	phases.set("wheel_angle", was)
+	return best

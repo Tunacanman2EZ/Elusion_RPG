@@ -13,9 +13,11 @@
 #   - TOUGHER: how much more health and harder hits every monster there has,
 #     0% to 300%. It costs the network nothing, so it works everywhere.
 #
-# A change reaches the monsters within half a minute: every game waits until
-# the server's books have heard it (Lands.DIAL_SETTLE_SECONDS) and hears it
-# on its next poll.
+# A change reaches the monsters a minute after Save (0.194.0, the owner: "need
+# a countdown global for enemy change in difficulty"): every player online
+# sees it count down at the top of the screen, the monsters as they were
+# until it lands, and a banner when it does (Lands.countdowns(),
+# characterhud.gd). The minute is the server's (DIAL_SETTLE_SECONDS).
 #
 # Read with the world (GET /api/server/world, "dials") when the panel opens,
 # when the tab is picked and on the panel's clock (OwnerPanel.refresh_tab());
@@ -37,7 +39,7 @@ const WIDTH := 250.0
 const TOUGHER_MOST := 300
 const TOUGHER_STEP := 10.0
 const HELP := "More: how many of each placed monster stand at its place - real ones, everyone fights them and they pay. Never a boss. Tougher: more health and harder hits."
-const ARRIVES := "Monsters change within half a minute."
+const ARRIVES := "Everyone gets a one-minute countdown, then the monsters change."
 
 # Where requests go; seams for the suite.
 var fetch: Callable = Callable(Api, "get_json")

@@ -1893,10 +1893,13 @@ func _test_a_hero_speaks_on_arriving() -> void:
 	const Bubble := preload("res://src/shared/speechbubble.gd")
 	var town: Array = Talk.lines_for("arrive_elusion", "warrior")
 	var field: Array = Talk.lines_for("arrive_bigfield", "warrior")
-	check("the warrior's first time in town is three lines, his own; the Big Field one",
+	# The Big Field's is not written yet (0.194.0, the owner: "warrior was only
+	# supposed to say that upon entering town i had not made story for big
+	# field yet"): its "I am so hungry" is dropped, the file kept for notes.
+	check("the warrior's first time in town is three lines, his own; the Big Field none until its story is written",
 		town.size() == 3 and town.all(func(line: Array) -> bool: return line[0] == "hero")
 		and str(town[0][1]).begins_with("This is not the crypt") and str(town[2][1]).contains("slashed into pieces")
-		and field.size() == 1 and str(field[0][1]).begins_with("I am so hungry"), [town, field])
+		and field.is_empty(), [town, field])
 	var wired: Array = []
 	for wiring in [["res://src/world/elusion.gd", "Talk.arrive(self, Talk.came_back_from_death(), \"\", Talk.just_signed_in())", "func _ready"],
 			["res://src/world/field.gd", "Talk.arrive(self, Talk.came_back_from_death())", "func _ready"],
@@ -4594,7 +4597,7 @@ func _test_the_big_field_walls_flattened() -> void:
 		var theirs := art.texture as AtlasTexture if art != null else null
 		if mine == null or theirs == null or mine.region != theirs.region or mine.atlas != theirs.atlas \
 				or sprite.offset != art.offset \
-				or not at_plan.has("%s@%s" % [kind, sprite.position]) or piece.get_child_count() != 0:
+				or not at_plan.has("%s@%s" % [kind, sprite.position - art.position]) or piece.get_child_count() != 0:
 			wrong.append(piece.name)
 	check("every wall chunk a WallChunk; every piece its crypt piece's picture alone, at the plan's spot (%d in %d nodes)"
 		% [pictures.size(), nodes], not_chunks.is_empty() and wrong.is_empty() and pictures.size() == (plan["walls"] as Array).size()

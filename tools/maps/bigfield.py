@@ -1400,6 +1400,92 @@ def map_lands():
     return sorted(out_, key=lambda g: g["name"])
 
 
+# =============================================================================
+# THE FLOOR'S DECOR (game 0.194.0; the owner: "i need some floor decor in big
+# field", then, of a first try, "less clutter")
+# =============================================================================
+# Small things a player walks over - bones, skulls, rubble, dirt piles, small
+# rocks, planks - each land its own (FLOOR_SETS: the skeletons' bones, Earth's
+# rocks and dirt, Fire's rubble and planks, a light mix elsewhere), and
+# patches of the floor tileset's own dirt. buildbigfield.gd draws them flat
+# under everyone. None within FLOOR_CLEAR cells of a wall, on the rift's
+# tiles, at a corridor's mouth, or near the arrival, a waystone, the ladder,
+# a door, a gate or a standing prop. Their own random numbers
+# (floor_rng), so everything above comes out as it was.
+FLOOR_EVERY = 35          # one piece for this many clear floor cells
+FLOOR_CLEAR = 2           # cells from a wall
+FLOOR_APART = 5           # (cells apart)^2 at the least, piece to piece
+DIRT_TRIES = 4000         # patches tried; each must fit, clear of the last
+DIRT_APART = (8, 10)      # cells clear round a patch, rows and columns
+FLOOR_SETS = {
+    "plain": ["bones", "bone", "bonefragment", "skullsmall", "skullbones", "ribcage", "bonefragment", "bone"],
+    "dark": ["bones", "bone", "bonefragment", "skullsmall", "rubble1", "rubble6", "dirtpile2"],
+    "earth": ["rubble1", "rubble2", "rubble3", "rubble6", "dirtpile1", "dirtpile2", "dirtpile3", "rockcluster3"],
+    "fire": ["rubble1", "rubble2", "rubble6", "dirtpile1", "dirtpile3", "planks", "bonefragment"],
+    "": ["rubble1", "rubble6", "dirtpile2", "bonefragment", "bone", "rubble2"],
+}
+for _k in ("light", "wind", "ice", "water"):
+    FLOOR_SETS[_k] = ["rubble1", "rubble6", "rubble2", "dirtpile2", "bonefragment", "bone"]
+floor_rng = random.Random(SEED * 1000 + 194)
+land_of_room = {}
+for r in rooms:
+    try:
+        land_of_room[r["id"]] = land_for(r)
+    except KeyError:      # the hub and the rest: no land of their own
+        land_of_room[r["id"]] = ""
+kept_clear = np.zeros_like(floor)
+
+
+def keep_clear(px, py, cells):
+    cx, cy = int(px) // TILE, int(py) // TILE
+    kept_clear[max(0, cy - cells):cy + cells + 1, max(0, cx - cells):cx + cells + 1] = True
+
+
+for (cx, cy) in tiles:
+    kept_clear[max(0, cy - 2):cy + 3, max(0, cx - 2):cx + 3] = True
+kept_clear |= mouth_cells
+for (ax, ay) in [arrival, ladder] + [[c[0] * TILE + 8, c[1] * TILE + 8] for c in WAYSTONE_CELLS.values()]:
+    keep_clear(ax, ay, 6)
+for d_ in doors_out:
+    keep_clear(d_["x"], d_["y"], 4)
+for g_ in gates_out:
+    keep_clear(g_["lever"][0], g_["lever"][1], 3)
+    for (sx, sy) in g_["spikes"]:
+        keep_clear(sx, sy, 3)
+for p_ in props:
+    keep_clear(p_[1], p_[2], 2)
+clear_floor = binary_erosion(floor, iterations=FLOOR_CLEAR) & ~kept_clear
+patch_floor = binary_erosion(floor, iterations=FLOOR_CLEAR + 1) & ~kept_clear
+dirt = []
+dirt_taken = np.zeros_like(floor)
+for _ in range(DIRT_TRIES):
+    w_, h_ = floor_rng.randint(2, 6), floor_rng.randint(2, 4)
+    x_, y_ = floor_rng.randint(3, TW - w_ - 4), floor_rng.randint(3, TH - h_ - 4)
+    ay_, ax_ = DIRT_APART
+    if not patch_floor[y_ - 1:y_ + h_ + 1, x_ - 1:x_ + w_ + 1].all() \
+            or dirt_taken[max(0, y_ - ay_):y_ + h_ + ay_, max(0, x_ - ax_):x_ + w_ + ax_].any():
+        continue
+    dirt_taken[y_ - 1:y_ + h_ + 1, x_ - 1:x_ + w_ + 1] = True
+    dirt.append([x_, y_, w_, h_])
+free_cells = [(int(y_), int(x_)) for y_, x_ in zip(*np.nonzero(clear_floor & ~dirt_taken))]
+floor_rng.shuffle(free_cells)
+floor_decor = []
+near_grid = {}
+for (y_, x_) in free_cells:
+    if len(floor_decor) >= len(free_cells) // FLOOR_EVERY:
+        break
+    key_ = (x_ // 4, y_ // 4)
+    if any((a - x_) ** 2 + (b - y_) ** 2 < FLOOR_APART
+           for gx in range(key_[0] - 1, key_[0] + 2) for gy in range(key_[1] - 1, key_[1] + 2)
+           for (a, b) in near_grid.get((gx, gy), [])):
+        continue
+    near_grid.setdefault(key_, []).append((x_, y_))
+    kind_ = floor_rng.choice(FLOOR_SETS.get(land_of_room.get(int(owner[y_, x_]), ""), FLOOR_SETS[""]))
+    floor_decor.append([kind_, x_ * TILE + floor_rng.randint(2, 14), y_ * TILE + floor_rng.randint(4, 14),
+                        1 if floor_rng.random() < 0.5 else 0])
+print("floor decor:", len(floor_decor), "dirt patches:", len(dirt))
+
+
 build = {
     "about": "The Big Field, built by tools/maps/bigfield.py (seed %d). buildbigfield.gd reads this." % SEED,
     "seed": SEED, "tile": TILE, "size": [TW, TH],
@@ -1418,6 +1504,10 @@ build = {
     "corridors": [{k: c[k] for k in ("id", "a", "b", "w", "tag")} for c in corridors],
     "wings": {k: {"tier": t, "box": list(b)} for k, (t, b) in WING.items()},
     "lands": map_lands(),
+    # THE FLOOR'S DECOR (game 0.194.0): [piece, x, y, flipped] each, and the
+    # dirt patches [x, y, w, h] in cells.
+    "floordecor": floor_decor,
+    "dirt": dirt,
 }
 
 

@@ -1,4 +1,6 @@
-# A warrior's first time in the Big Field, through the portal.
+# A warrior's first time in the Big Field, through the portal - not written
+# yet (0.194.0, the owner: "i had not made story for big field yet"). Until a
+# line is written here the warrior says nothing on arriving. ("I am so
+# hungry..." was here; it is dropped - the town says the food line.)
 # Each line is "speaker: words". hero is whoever is playing.
 # Lines starting with # are notes and are never said.
-hero: I am so hungry. Surely there is something to eat around here... but my pockets are empty. *sigh*

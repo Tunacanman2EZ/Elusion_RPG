@@ -61,6 +61,15 @@
 # and then the ground's cells go into its meta (GroundChunks.keep_once()):
 # the chunks draw them and nothing builds them twice - see groundchunks.gd.
 # The ground wears floorpreview.gd so the editor still shows them.
+#
+# AND THE FLOOR DRESSED (0.194.0, the owner: "i need some floor decor in big
+# field", then "less clutter"). The plan's "floordecor" - small crypt pieces
+# walked over: bones, skulls, rubble, dirt piles, small rocks, planks, each
+# land its own (bigfield.py FLOOR_SETS) - go in "floordecor", a layer of its
+# own just over the ground (FLOOR_DECOR_Z) and NOT y-sorted: drawn flat
+# under everyone, in chunks as the walls are (flattened, culled by
+# PropChunks). And the plan's "dirt" patches are painted into the ground
+# itself, in the tileset's own dirt (DIRT_ATLAS: _dirt()).
 extends Node
 
 const PropChunks := preload("res://src/world/propchunks.gd")
@@ -71,6 +80,11 @@ const WorldMap := preload("res://src/systems/worldmap.gd")
 const FloorPreview := preload("res://src/world/floorpreview.gd")
 # A flattened wall's meta: which crypt piece it is.
 const PIECE := &"piece"
+# The floor's decor: over the ground (-10), under everything that stands.
+const FLOOR_DECOR_Z := -9
+# The tileset's dirt patch, 6 x 6 cells from here: a ring of the stone that
+# edges it, round 4 x 4 of dirt (columns 1-4, rows 9-12).
+const DIRT_ATLAS := Vector2i(0, 8)
 
 const OUT := "res://scene/bigfield.tscn"
 const BUILD := "res://tools/maps/bigfield_build.json"
@@ -130,6 +144,16 @@ func build(build_path: String = BUILD, out_path: String = OUT) -> int:
 	nav.navigation_polygon = _nav_polygon(plan)
 	_own(nav, ground)
 	_place(CRYPT % "cryptambience", ground, Vector2.ZERO, "cryptambience")
+	if plan.get("floordecor") is Array:
+		var flat := Node2D.new()
+		flat.name = "floordecor"
+		flat.z_index = FLOOR_DECOR_Z
+		_own(flat, _root)
+		for piece in plan["floordecor"]:
+			var spot := Vector2(float(piece[1]), float(piece[2]))
+			var picture: Sprite2D = _flat_wall(str(piece[0]), _chunk_of(flat, spot, false), spot)
+			picture.flip_h = int(piece[3]) == 1
+		_seal_chunks(flat)
 
 	var world := TileMapLayer.new()
 	world.name = "ysortworld"
@@ -242,6 +266,29 @@ func _paint(ground: TileMapLayer, plan: Dictionary) -> void:
 			ground.erase_cell(cell)
 		else:
 			ground.set_cell(cell, SOURCE, Vector2i(int(t[2]), int(t[3])))
+	if plan.get("dirt") is Array:
+		for patch in plan["dirt"]:
+			_dirt(ground, int(patch[0]), int(patch[1]), int(patch[2]), int(patch[3]))
+
+
+static func dirt_cell(x: int, y: int, w: int, h: int, cell: Vector2i) -> Vector2i:
+	"""The atlas cell of the tileset's dirt patch (DIRT_ATLAS) for `cell` of a
+	patch whose dirt is w x h cells from (x, y), and the ring round it: its
+	corners and edges from the patch's, its middle the middle's two
+	columns and rows by turns."""
+	var cx: int = cell.x
+	var cy: int = cell.y
+	var col: int = 0 if cx == x - 1 else (5 if cx == x + w else (1 if cx == x else (4 if cx == x + w - 1 else 2 + posmod(cx, 2))))
+	var row: int = 0 if cy == y - 1 else (5 if cy == y + h else (1 if cy == y else (4 if cy == y + h - 1 else 2 + posmod(cy, 2))))
+	return DIRT_ATLAS + Vector2i(col, row)
+
+
+func _dirt(ground: TileMapLayer, x: int, y: int, w: int, h: int) -> void:
+	"""A patch of dirt in the floor (AND THE FLOOR DRESSED), its ring
+	included: w x h of dirt from (x, y)."""
+	for cy in range(y - 1, y + h + 1):
+		for cx in range(x - 1, x + w + 1):
+			ground.set_cell(Vector2i(cx, cy), SOURCE, dirt_cell(x, y, w, h, Vector2i(cx, cy)))
 
 
 func _nav_polygon(plan: Dictionary) -> NavigationPolygon:
@@ -381,11 +428,11 @@ func _own(node: Node, parent: Node) -> void:
 	node.owner = _root
 
 
-func _chunk_of(group: Node2D, at: Vector2) -> Node2D:
+func _chunk_of(group: Node2D, at: Vector2, sorted: bool = true) -> Node2D:
 	"""The chunk of `group` for a piece whose foot is at `at`, made the first
 	time it is asked for - or `group` itself with chunk_size 0. Chunks come
 	in the order the plan first reaches them, and each keeps the plan's order
-	within it."""
+	within it. Y-sorted unless `sorted` is false (the floor's decor)."""
 	if chunk_size <= 0:
 		return group
 	var cell := Vector2i(floori(at.x / float(chunk_size)), floori(at.y / float(chunk_size)))
@@ -393,6 +440,7 @@ func _chunk_of(group: Node2D, at: Vector2) -> Node2D:
 	var chunk: Node2D = group.get_node_or_null(chunk_name) as Node2D
 	if chunk == null:
 		chunk = _container(chunk_name, group, String(PropChunks.GROUP))
+		chunk.y_sort_enabled = sorted
 	return chunk
 
 
@@ -420,9 +468,10 @@ func _container(node_name: String, parent: Node, group: String = "") -> Node2D:
 	return holder
 
 
-func _flat_wall(kind: String, chunk: Node2D, at: Vector2) -> void:
+func _flat_wall(kind: String, chunk: Node2D, at: Vector2) -> Sprite2D:
 	"""A wall piece flattened (THE WALLS FLATTENED): its picture in `chunk`
-	at `at`, its boxes kept for the chunk's body."""
+	at `at`, its boxes kept for the chunk's body (a piece of the floor's
+	decor has none). The picture."""
 	var path: String = CRYPT % kind
 	if not _models.has(path):
 		if not _cache.has(path):
@@ -445,7 +494,7 @@ func _flat_wall(kind: String, chunk: Node2D, at: Vector2) -> void:
 	picture.owner = _root
 	var body: Node2D = model.get_node_or_null("body") as Node2D
 	if body == null:
-		return
+		return picture
 	# A packed array is a value: taken out, added to, put back.
 	var kept: PackedFloat32Array = _boxes.get(chunk, PackedFloat32Array())
 	for shape in body.get_children():
@@ -457,6 +506,7 @@ func _flat_wall(kind: String, chunk: Node2D, at: Vector2) -> void:
 		var corner: Vector2 = at + body.position + cs.position - size / 2.0
 		kept.append_array(PackedFloat32Array([corner.x, corner.y, size.x, size.y]))
 	_boxes[chunk] = kept
+	return picture
 
 
 func _give_walls_bodies(walls: Node2D) -> void:

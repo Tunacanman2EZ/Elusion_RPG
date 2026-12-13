@@ -13,10 +13,12 @@ size = Vector2(26, 28)
 size = Vector2(9, 8)
 
 [node name="wallcornerbackleft" type="Node2D"]
+y_sort_enabled = true
 
 [node name="sprite" type="Sprite2D" parent="."]
+position = Vector2(0, -8)
 texture = SubResource("AtlasTexture_art")
-offset = Vector2(0, -18)
+offset = Vector2(0, -10)
 
 [node name="body" type="StaticBody2D" parent="."]
 

@@ -5209,7 +5209,10 @@ func _check_dressed_map(scene_path: String, title: String, want: Dictionary) -> 
 		if spr == null:
 			continue
 		var size: Vector2 = (spr.texture as AtlasTexture).region.size
-		pictures.append([Rect2(_area_xform(prop, area).origin + spr.offset - size / 2.0, size), str(prop.name)])
+		# A piece's sprite's own place too - a back corner's stands 8 px up
+		# (0.194.0); a flattened piece is its sprite.
+		var own: Vector2 = spr.position if spr != prop else Vector2.ZERO
+		pictures.append([Rect2(_area_xform(prop, area).origin + own + spr.offset - size / 2.0, size), str(prop.name)])
 	for door in crypt.get_node("doors").get_children():
 		var foot: Vector2 = _area_xform(door, area).origin
 		pictures.append([Rect2(foot + Vector2(-39, -56), Vector2(78, 56)), str(door.name)])

@@ -4725,3 +4725,322 @@ func _test_the_lands_on_the_map() -> void:
 	check("the stirring lands' line names the area: the Courts' plazas and halls, the Chasm's north and south banks",
 		words == ["the Courts' plazas", "the Courts' halls", "the Chasm's north bank", "the Chasm's south bank"], words)
 	print("  the lands on the map: done")
+
+
+# =============================================================================
+# THE DIFFICULTY COUNTDOWN (0.194.0)
+# =============================================================================
+# The owner: "need a countdown global for enemy change in difficulty".
+func _test_the_difficulty_countdown() -> void:
+	section("THE DIFFICULTY COUNTDOWN (0.194.0): a minute everyone sees, the monsters as they were until it lands")
+	var now: int = int(Time.get_unix_time_from_system())
+	Lands.clear()
+	Lands.apply({"element": 0, "now": now, "dials": {
+		"field": {"more": 4, "tougher": 150, "since": now - 5, "lands": now + 55, "from": {"more": 2, "tougher": 50}},
+		"bigfield": {"more": 1, "tougher": 0, "since": now - 30, "lands": now + 30, "from": {"more": 1, "tougher": 100}},
+		"elusion": {"more": 3, "tougher": 0, "since": now - 100, "lands": now - 40}}})
+	check("while it counts down the monsters stay as they were: the Field 2x and 50% tougher, the Big Field 100%",
+		Lands.more_for("field") == 2 and is_equal_approx(Lands.tougher_for("field"), 1.5)
+		and Lands.more_for("bigfield") == 1 and is_equal_approx(Lands.tougher_for("bigfield"), 2.0)
+		and Lands.more_for("elusion") == 3, [Lands.dials])
+	var running: Array[Dictionary] = Lands.countdowns()
+	check("  two count down, the soonest first; the one that landed counts nothing",
+		running.size() == 2 and running[0]["area"] == "bigfield" and running[1]["area"] == "field"
+		and Lands.dial_waiting("field") == 55 and Lands.dial_waiting("elusion") == 0, running)
+	var harder: String = Lands.countdown_line(running[1], "Field")
+	var easier: String = Lands.countdown_line(running[0], "Big Field")
+	check("  the line at the top: '%s' / '%s'" % [harder, easier],
+		harder == "Field gets harder in 0:55 - x4 monsters, 150% tougher"
+		and easier == "Big Field gets easier in 0:30 - back to normal")
+	var both: Dictionary = {"area": "field", "seconds": 61, "more": 4, "tougher": 0, "from_more": 1, "from_tougher": 50}
+	check("  more monsters but less tough: it 'changes' - '%s'" % Lands.countdown_line(both, "Field"),
+		Lands.dial_way(both) == 0 and Lands.countdown_line(both, "Field") == "Field changes in 1:01 - x4 monsters")
+	check("  and the banner when it lands",
+		Lands.landed_banner(running[1], "Field") == PackedStringArray(["FIELD GROWS HARDER", "Now: x4 monsters, 150% tougher."])
+		and Lands.landed_banner(running[0], "Big Field") == PackedStringArray(["BIG FIELD GROWS EASIER", "Its monsters are back to normal."]))
+	# A server before 0.194.0 says no "lands" and no "from": a minute after
+	# "since", plain until then.
+	Lands.apply({"element": 0, "now": now, "dials": {"field": {"more": 4, "tougher": 0, "since": now - 10}}})
+	check("  a server that says only \"since\": it lands a minute after, plain until then",
+		Lands.more_for("field") == 1 and Lands.dial_waiting("field") == Lands.DIAL_SETTLE_SECONDS - 10
+		and Lands.DIAL_SETTLE_SECONDS == 60)
+
+	# ---- on every player's screen ----
+	Lands.clear()
+	var hud: Node = (load("res://scene/ui/characterhud.tscn") as PackedScene).instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	Lands.apply({"element": 0, "now": now, "dials": {
+		"field": {"more": 4, "tougher": 150, "since": now - 5, "lands": now + 55, "from": {"more": 2, "tougher": 50}}}})
+	hud.call("_paint_dial_countdown")
+	var states: Dictionary = hud.get("_status_states")
+	var said: String = str((states.get("dials", {}) as Dictionary).get("text", ""))
+	var order: Array = hud.get("STATUS_PRIORITY")
+	check("the HUD's strip counts it down - '%s' - last, under anything wrong" % said,
+		said.begins_with("Field gets harder in 0:5") and said.ends_with("x4 monsters, 150% tougher")
+		and order.back() == "dials", [said, order])
+	var heard: Array = [0]
+	var on_change := func() -> void: heard[0] += 1
+	Lands.changed.connect(on_change)
+	# A minute on: the HUD's clock finds it over, before any poll.
+	Lands.set("_clock_offset", int(Lands.get("_clock_offset")) + 56)
+	hud.call("_paint_dial_countdown")
+	Lands.changed.disconnect(on_change)
+	var banner: Variant = hud.get("mythic_banner")
+	var shown: Array = []
+	if is_instance_valid(banner) and banner is Node:
+		for label in (banner as Node).find_children("*", "Label", true, false):
+			shown.append((label as Label).text)
+	states = hud.get("_status_states")
+	check("  when it runs out, on the HUD's clock: the monsters act on it at once (Lands.changed), the strip "
+		+ "clears and everyone gets the banner",
+		heard[0] == 1 and Lands.more_for("field") == 4 and is_equal_approx(Lands.tougher_for("field"), 2.5)
+		and not states.has("dials") and shown.has("FIELD GROWS HARDER"), [heard[0], states.keys(), shown])
+	# One the owner puts back before it lands says nothing when it stops.
+	if is_instance_valid(banner) and banner is Node:
+		(banner as Node).free()
+	hud.set("mythic_banner", null)
+	Lands.apply({"element": 0, "now": now, "dials": {
+		"field": {"more": 6, "tougher": 150, "since": now, "lands": now + 60, "from": {"more": 4, "tougher": 150}}}})
+	hud.call("_paint_dial_countdown")
+	Lands.apply({"element": 0, "now": now + 20, "dials": {
+		"field": {"more": 4, "tougher": 150, "since": now + 20, "lands": now + 80, "from": {"more": 4, "tougher": 150}}}})
+	hud.call("_paint_dial_countdown")
+	banner = hud.get("mythic_banner")
+	check("  and a countdown the owner put back as it was stops, with no banner",
+		not (hud.get("_status_states") as Dictionary).has("dials")
+		and not is_instance_valid(banner), hud.get("_status_states"))
+	hud.queue_free()
+	Lands.clear()
+	await get_tree().process_frame
+	check("the GM panel's Difficulty tab says it: a one-minute countdown", _DialTab.ARRIVES.contains("one-minute countdown"))
+	print("  the difficulty countdown: done")
+
+
+# =============================================================================
+# THE BACK CORNERS DRAWN IN ORDER (0.194.0)
+# =============================================================================
+# The owner, with a picture of his warrior hidden behind a corner of the Big
+# Field but for his feet: "also all the corner pieces are messed up". A back
+# corner piece is placed 8 px below its wall's foot (its column goes down
+# that far), and the game draws by that point - so a player against the wall
+# at a corner was drawn behind it. Its picture now stands at the wall's
+# foot, drawn where it was.
+func _test_the_back_corners_draw_in_order() -> void:
+	section("THE BACK CORNERS (0.194.0): drawn in order with their wall, so a player against one is in front")
+	for kind in ["wallcornerbackleft", "wallcornerbackright"]:
+		var piece: Node2D = (load("res://scene/crypt/%s.tscn" % kind) as PackedScene).instantiate() as Node2D
+		var art: Sprite2D = piece.get_node("sprite") as Sprite2D
+		check("%s: its picture sorts at the wall's foot (8 px above where it is placed), drawn where it was" % kind,
+			piece.y_sort_enabled and is_equal_approx(art.position.y, -8.0)
+			and is_equal_approx(art.position.y + art.offset.y, -18.0), [piece.y_sort_enabled, art.position, art.offset])
+		piece.free()
+	var area: Node = (load(BIG_FIELD) as PackedScene).instantiate()
+	var corners: int = 0
+	var wrong: Array = []
+	var feet: Dictionary = {}
+	for sprite in area.find_children("*", "Sprite2D", true, false):
+		var kind: String = str((sprite as Node).get_meta(&"piece", ""))
+		if kind.begins_with("wallrun") or kind == "pillar":
+			feet[roundi((sprite as Sprite2D).position.y)] = true
+	for sprite in area.find_children("*", "Sprite2D", true, false):
+		var kind: String = str((sprite as Node).get_meta(&"piece", ""))
+		if not kind.begins_with("wallcornerback"):
+			continue
+		corners += 1
+		var picture := sprite as Sprite2D
+		if not is_equal_approx(picture.offset.y, -10.0) or not feet.has(roundi(picture.position.y)):
+			wrong.append("%s %s" % [kind, picture.position])
+	area.free()
+	check("  the Big Field's %d back corners, rebuilt: each sorts at the foot of a back wall" % corners,
+		corners == 150 and wrong.is_empty(), wrong.slice(0, 4))
+	print("  the back corners: done")
+
+
+# =============================================================================
+# THE BIG FIELD'S FLOOR DRESSED (0.194.0)
+# =============================================================================
+# The owner: "i need some floor decor in big field", and of a first try "less
+# clutter".
+func _test_the_big_field_floor_dressed() -> void:
+	section("THE BIG FIELD'S FLOOR (0.194.0): small things walked over, each land its own, and dirt in the floor")
+	const Chunks := preload("res://src/world/propchunks.gd")
+	const Build := preload("res://src/tools/buildbigfield.gd")
+	const Floor := preload("res://src/world/groundchunks.gd")
+	var plan: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BIG_FIELD_BUILD))
+	var wanted: Array = plan.get("floordecor", [])
+	var patches: Array = plan.get("dirt", [])
+	check("the plan has %d pieces and %d dirt patches - about one piece for 35 cells of clear floor, not a clutter"
+		% [wanted.size(), patches.size()], wanted.size() > 1000 and wanted.size() < 3000 and patches.size() > 50)
+	var area: Node = (load(BIG_FIELD) as PackedScene).instantiate()
+	var flat: Node2D = area.get_node_or_null("floordecor") as Node2D
+	var ground: Node2D = area.get_node("ground") as Node2D
+	check("  a layer of its own, just over the floor and under everything that stands, not y-sorted",
+		flat != null and flat.z_index == Build.FLOOR_DECOR_Z and flat.z_index > ground.z_index and flat.z_index < 0
+		and not flat.y_sort_enabled)
+	var pictures: Array = []
+	var wrong_chunks: Array = []
+	for chunk in (flat.get_children() if flat != null else []):
+		if not chunk.is_in_group(Chunks.GROUP) or not chunk.has_meta(Chunks.REACH) or (chunk as Node2D).y_sort_enabled:
+			wrong_chunks.append(chunk.name)
+		pictures.append_array(chunk.get_children())
+	check("  every piece in a chunk PropChunks shows near the view (flat, not y-sorted): %d pictures" % pictures.size(),
+		wrong_chunks.is_empty() and pictures.size() == wanted.size(), wrong_chunks.slice(0, 3))
+	var solid: Array = []
+	var kinds: Dictionary = {}
+	for picture in pictures:
+		var kind: String = str((picture as Node).get_meta(&"piece", ""))
+		kinds[kind] = true
+	for kind in kinds:
+		var model: Node = (load("res://scene/crypt/%s.tscn" % kind) as PackedScene).instantiate()
+		if model.get_node_or_null("body") != null or not model.find_children("*", "Light2D", true, false).is_empty():
+			solid.append(kind)
+		model.free()
+	check("  all of it walked over: no piece blocks or lights (%s)" % ", ".join(kinds.keys()), solid.is_empty() and kinds.size() >= 6, solid)
+	# Each land its own.
+	var bones: Array = ["bones", "bone", "bonefragment", "skullsmall", "skullbones", "ribcage"]
+	var stone: Array = ["rubble1", "rubble2", "rubble3", "rubble6", "dirtpile1", "dirtpile2", "dirtpile3", "rockcluster3"]
+	var astray: Array = []
+	for land in WorldMap.lands_of(area):
+		var allowed: Array = bones if str(land["name"]) in ["Crypt", "Arena"] else (stone if str(land["name"]) == "Earth" else [])
+		if allowed.is_empty():
+			continue
+		for picture in pictures:
+			var at: Vector2 = (picture as Node2D).position
+			for r in land["rects"]:
+				if (r as Rect2).has_point(at) and not allowed.has(str(picture.get_meta(&"piece", ""))):
+					astray.append("%s in %s" % [picture.get_meta(&"piece", ""), land["name"]])
+	check("  each land its own: bones in the Crypt and the Arena, rocks, rubble and dirt in Earth", astray.is_empty(), astray.slice(0, 4))
+	# Clear of where people stand and arrive.
+	var crowded: Array = []
+	var marks: Array = [_vec_of(plan["arrival"]), _vec_of(plan["ladder"])]
+	for stone_at in (plan["waystones"] as Dictionary).values():
+		marks.append(_vec_of(stone_at))
+	for picture in pictures:
+		for mark in marks:
+			if (picture as Node2D).position.distance_to(mark) < 64.0:
+				crowded.append("%s at %s" % [picture.get_meta(&"piece", ""), (picture as Node2D).position])
+	check("  none within four tiles of the arrival, a waystone or the ladder", crowded.is_empty(), crowded.slice(0, 3))
+	# The dirt, painted into the floor itself.
+	var kept: TileMapLayer = Floor.whole(area.get_node("ground") as TileMapLayer)
+	var wrong_dirt: Array = []
+	for patch in patches:
+		var x: int = int(patch[0])
+		var y: int = int(patch[1])
+		var w: int = int(patch[2])
+		var h: int = int(patch[3])
+		for cell in [Vector2i(x - 1, y - 1), Vector2i(x, y), Vector2i(x + w - 1, y + h - 1), Vector2i(x + w, y + h)]:
+			if kept.get_cell_atlas_coords(cell) != Build.dirt_cell(x, y, w, h, cell):
+				wrong_dirt.append([patch, cell, kept.get_cell_atlas_coords(cell)])
+	kept.free()
+	check("  every dirt patch in the floor in the tileset's own dirt, its ring of stone round it",
+		wrong_dirt.is_empty() and Build.dirt_cell(10, 10, 4, 3, Vector2i(9, 9)) == Vector2i(0, 8)
+		and Build.dirt_cell(10, 10, 4, 3, Vector2i(10, 10)) == Vector2i(1, 9)
+		and Build.dirt_cell(10, 10, 4, 3, Vector2i(14, 13)) == Vector2i(5, 13), wrong_dirt.slice(0, 2))
+	area.free()
+	print("  the Big Field's floor dressed: done")
+
+
+func _vec_of(value: Variant) -> Vector2:
+	return Vector2(float(value[0]), float(value[1])) if value is Array and (value as Array).size() >= 2 else Vector2.INF
+
+
+# =============================================================================
+# EVERY AREA (0.194.0)
+# =============================================================================
+# The owner: "if you wanna check the rest of the game can always add new
+# things into the test area also" - the button first.
+func _test_measure_every_area() -> void:
+	section("EVERY AREA (0.194.0): the readout's Measure taken to each area in turn, kept, and home to the Testing Ground")
+	const Measure := preload("res://src/systems/placemeasure.gd")
+	const Sweep := preload("res://src/world/endless/limitsweep.gd")
+	var god_was: bool = GameState.god_mode
+	var ground_was: bool = GameState.testing_ground
+	var spawn_was: String = GameState.next_spawn_id
+	GameState.god_mode = false
+	var measure: Node = Measure.new()
+	measure.set("save_path", "")
+	measure.set("overlay", PerfOverlay)
+	add_child(measure)
+	measure.set("places", {})
+	measure.set("order", [])
+	var went: Array = []
+	var here: Array = [""]
+	var travel := func(area: String) -> bool:
+		went.append(area)
+		return true
+	measure.set("go_to", travel)
+	measure.set("area_now", func() -> String: return str(here[0]))
+	measure.set("arrived", func() -> bool: return true)
+	measure.set("label_now", func() -> String: return "Somewhere - 3 other monsters")
+	var no_lights: Array = []
+	measure.set("lights_now", func() -> Array: return no_lights)
+	var began: bool = bool(measure.call("tour", ["elusion", "field"]))
+	var first_word: String = str(measure.call("word"))
+	var god_on: bool = GameState.god_mode
+	measure.call("_process", 0.1)
+	var still_going: bool = int(measure.get("phase")) == Measure.Phase.GOING
+	here[0] = "elusion"
+	measure.call("_process", 0.1)
+	var settling: bool = int(measure.get("phase")) == Measure.Phase.SETTLING
+	measure.call("_process", Measure.SETTLE_SECONDS + 0.1)
+	for k in Measure.FRAMES:
+		PerfOverlay.call("_keep_work", 5.0, Vector3(1.0, 2.0, 2.0))
+	measure.call("_process", 0.016)
+	var kept: Dictionary = measure.get("places")
+	check("a tour: off to the first area in God mode, waits to arrive, settles, measures and keeps it as \"Every area - \" and the place, then on to the next",
+		began and first_word == "Area 1 of 2" and god_on and still_going and settling
+		and went == ["elusion", "field"] and kept.has("Every area - Somewhere - 3 other monsters")
+		and is_equal_approx(float(kept["Every area - Somewhere - 3 other monsters"]["median"]), 5.0)
+		and str(measure.call("word")) == "Area 2 of 2", [began, first_word, went, kept.keys(), measure.call("word")])
+	# The Field never comes: passed by, and the tour goes home.
+	measure.call("_process", Measure.TOUR_ARRIVE_MOST + 0.1)
+	check("  an area that does not come is passed by; at the end, home to the Testing Ground, God mode as it was, and it says so",
+		went.back() == Measure.TOUR_HOME and GameState.testing_ground and GameState.next_spawn_id == Measure.TOUR_HOME_SPAWN
+		and not GameState.god_mode and str(measure.get("tour_area")) == ""
+		and str(measure.get("last_line")).contains("1 of 2 measured") and str(measure.get("last_line")).contains("1 did not come"),
+		[went, measure.get("last_line")])
+	GameState.god_mode = false
+	var went_before: int = went.size()
+	measure.call("tour", ["elusion", "field"])
+	measure.call("start")
+	check("  Measure on the readout stops a tour where it is: nothing more visited, God mode put back",
+		str(measure.get("tour_area")) == "" and not GameState.god_mode and str(measure.call("word")) == "Measure"
+		and went.size() == went_before and str(measure.get("last_line")).begins_with("Every area: stopped"), [went, measure.get("last_line")])
+	# AND AGAIN IN THE DARK: an area with lights is measured twice.
+	var lamp := PointLight2D.new()
+	add_child(lamp)
+	no_lights.append(lamp)
+	measure.call("tour", ["elusion"])
+	measure.call("_process", 0.1)
+	measure.call("_process", Measure.SETTLE_SECONDS + 0.1)
+	for k in Measure.FRAMES:
+		PerfOverlay.call("_keep_work", 7.0, Vector3(1.0, 2.0, 4.0))
+	measure.call("_process", 0.016)
+	var dark_now: bool = not lamp.enabled and str(measure.call("word")).ends_with(", dark")
+	measure.call("_process", Measure.TOUR_DARK_SETTLE + 0.1)
+	for k in Measure.FRAMES:
+		PerfOverlay.call("_keep_work", 3.0, Vector3(1.0, 1.0, 1.0))
+	measure.call("_process", 0.016)
+	kept = measure.get("places")
+	check("  an area with lights is measured again with all of them off (%.0f then %.0f ms here), and they are put back"
+		% [float(kept.get("Every area - Somewhere - 3 other monsters", {}).get("median", 0.0)),
+			float(kept.get("Every area, lights off - Somewhere - 3 other monsters", {}).get("median", 0.0))],
+		dark_now and lamp.enabled and is_equal_approx(float(kept["Every area, lights off - Somewhere - 3 other monsters"]["median"]), 3.0)
+		and is_equal_approx(float(kept["Every area - Somewhere - 3 other monsters"]["median"]), 7.0)
+		and str(measure.get("tour_area")) == "", [dark_now, lamp.enabled, kept.keys()])
+	lamp.queue_free()
+	no_lights.clear()
+	measure.call("tour", ["elusion"])
+	measure.call("cancel")
+	check("  and so does closing the readout; the tour's places are the world's own, no minigame (%s)" % ", ".join(Measure.TOUR_AREAS),
+		str(measure.get("tour_area")) == "" and Measure.TOUR_AREAS.all(func(a: String) -> bool: return AreaRegistry.AREAS.has(a))
+		and not Measure.TOUR_AREAS.has("endless") and not Measure.TOUR_AREAS.has("descent") and not Measure.TOUR_AREAS.has("forge")
+		and Sweep.EVERY_AREA == "every area")
+	measure.queue_free()
+	PerfOverlay.forget_work()
+	GameState.god_mode = god_was
+	GameState.testing_ground = ground_was
+	GameState.next_spawn_id = spawn_was
+	await get_tree().process_frame
+	print("  every area: done")

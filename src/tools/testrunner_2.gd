@@ -1353,7 +1353,9 @@ func _test_the_big_field() -> void:
 			too_close.append(enemy.name)
 		var cell: Vector2i = ground.local_to_map(at)
 		var atlas: Vector2i = ground.get_cell_atlas_coords(cell)
-		if not (atlas.x >= 1 and atlas.x <= 4 and atlas.y >= 1 and atlas.y <= 3):
+		# The plain floor - or (0.194.0) a dirt patch in it, its ring too.
+		var dirt: bool = atlas.x >= 0 and atlas.x <= 5 and atlas.y >= 8 and atlas.y <= 13
+		if not (atlas.x >= 1 and atlas.x <= 4 and atlas.y >= 1 and atlas.y <= 3) and not dirt:
 			in_walls.append("%s on %s" % [enemy.name, atlas])
 		if not is_equal_approx(float(enemy.get("leash_range")), 250.0):
 			chase.append(enemy.name)
