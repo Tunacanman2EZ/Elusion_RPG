@@ -63,6 +63,8 @@ static var _covers: Dictionary = {}
 # with cover() and keeps it on the scene's root as this meta, and add_to()
 # takes it as it is. The suite holds the kept one equal to cover()'s.
 const BUILT_COVER := &"backdrop_cover"
+# On a prop's TileMapLayer (largetree.tscn): no grey goes under its cells.
+const NOT_FLOOR := &"not_floor"
 
 
 static func add_to(area: Node) -> Node2D:
@@ -125,6 +127,12 @@ static func cover(area: Node) -> Array[Rect2]:
 			continue
 		# A chunk of the floor (groundchunks.gd) is its ground's cells again.
 		if layer.has_meta(&"ground_chunk"):
+			continue
+		# A PROP DRAWN IN TILES IS NOT FLOOR (0.194.1). The town's big tree is a
+		# TileMapLayer, and its top stands past the water's edge: grey went
+		# behind it there, a box in the black. The floor under it is covered
+		# by the floor's own cells.
+		if layer.has_meta(NOT_FLOOR):
 			continue
 		var to_area: Transform2D = _transform_to(layer, area)
 		# A floor kept once (groundchunks.gd, 0.176.2) is read whole from its

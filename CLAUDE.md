@@ -16193,6 +16193,25 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The town's big tree, black behind its crown (0.194.1)
+
+- **The owner: "this is bugging me add the 2 black tiles there"** - a grey
+  box behind the top of the big tree behind the portal, where its crown
+  stands past the water into the black.
+- **Why.** `largetree.tscn` is a TileMapLayer (2 x 4 cells, scale 1.5 inside
+  a 1.5 instance), and `MapBackdrop.cover()` puts the engine grey under every
+  cell any visible layer draws. Its top two cells sit past the water's edge,
+  so their grey showed.
+- **The fix.** The tree's layer carries `metadata/not_floor = true`, and
+  `cover()` skips any layer with `MapBackdrop.NOT_FLOOR`. The floor under the
+  rest of the tree is the floor's own cells, so the trunk and grass look the
+  same; only the box in the black is gone. The tree keeps its tiles and its
+  collision. Over the crown past the edge, `black_at()` now says black, so a
+  shot flying there ends like any shot past the map.
+- Bushes are TileMapLayers too but sit inside the grass: not marked, nothing
+  to see. Mark any prop drawn in tiles that reaches past a floor's edge.
+- Test: `_test_the_town_tree_has_black_behind_it()` (testrunner_14).
+
 ### The difficulty countdown, and the back corners drawn in order (0.194.0)
 
 The owner: "need a countdown global for enemy change in difficulty", and,

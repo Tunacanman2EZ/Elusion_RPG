@@ -28,3 +28,4 @@ texture_filter = 1
 scale = Vector2(1.5, 1.5)
 tile_map_data = PackedByteArray("AAD///3/AAAAAAAAAAD///7/AAAAAAEAAAD/////AAAAAAIAAAD//wAAAAAAAAMAAAAAAP3/AAABAAAAAAAAAP7/AAABAAEAAAAAAP//AAABAAIAAAAAAAAAAAABAAMAAAA=")
 tile_set = SubResource("TileSet_lqmoh")
+metadata/not_floor = true

@@ -4945,6 +4945,33 @@ func _vec_of(value: Variant) -> Vector2:
 	return Vector2(float(value[0]), float(value[1])) if value is Array and (value as Array).size() >= 2 else Vector2.INF
 
 
+# 0.194.1. The town's big tree is drawn in tiles, and its top stands past the
+# water's edge. The backdrop puts grey under every tile any layer draws, so a
+# grey box stood in the black behind the crown. The tree's layer says it is
+# not floor (mapbackdrop.gd NOT_FLOOR); the floor under the rest of it is
+# covered by the floor's own cells.
+func _test_the_town_tree_has_black_behind_it() -> void:
+	section("THE TOWN'S BIG TREE - black behind its crown, not a grey box")
+	const Backdrop := preload("res://src/world/mapbackdrop.gd")
+	var town: Node = (load("res://scene/elusion.tscn") as PackedScene).instantiate()
+	var tree: Node2D = town.get_node("ysortworld/props/largetree") as Node2D
+	var layer: TileMapLayer = tree.get_node("largetreepysics0") as TileMapLayer
+	var cover: Array[Rect2] = Backdrop.cover(town)
+	var to_town: Transform2D = tree.transform * layer.transform
+	var crown: Array = [to_town * layer.map_to_local(Vector2i(-1, -3)), to_town * layer.map_to_local(Vector2i(0, -3))]
+	var trunk: Vector2 = to_town * layer.map_to_local(Vector2i(0, 0))
+	var covered := func(at: Vector2) -> bool:
+		return cover.any(func(r: Rect2) -> bool: return r.has_point(at))
+	check("the two cells at the top of the tree have black behind them, not grey (%s)" % [crown],
+		not covered.call(crown[0]) and not covered.call(crown[1]), crown)
+	check("  the grass by its trunk and the water are still grey underneath, as every floor is",
+		covered.call(trunk) and covered.call(Vector2(-300, 500)), [trunk])
+	check("  the tree is still solid: its layer keeps its 8 tiles and its collision, only marked not floor",
+		layer.has_meta(Backdrop.NOT_FLOOR) and layer.get_used_cells().size() == 8
+		and layer.tile_set.get_physics_layers_count() >= 1, [layer.get_used_cells().size()])
+	town.free()
+
+
 # =============================================================================
 # EVERY AREA (0.194.0)
 # =============================================================================
