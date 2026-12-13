@@ -376,6 +376,7 @@ func _run_all() -> void:
 	_test_the_back_corners_draw_in_order()
 	_test_the_big_field_floor_dressed()
 	_test_the_town_tree_has_black_behind_it()
+	_test_the_ward_ring_at_each_class_feet()
 	await _test_measure_every_area()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()

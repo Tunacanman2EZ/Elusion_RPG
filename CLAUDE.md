@@ -16193,6 +16193,23 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The Descent's ward ring at each class's feet (0.194.2)
+
+- **The owner, on his mage in the Descent: "why douse character look like
+  its floating?"** The ward's gold ring (`descentrun.gd` `_place_ward_ring()`)
+  sat at one spot for everyone, `WARD_RING_AT` = 12 px under the origin -
+  the warrior's feet (12.5) only. Mage and healer feet are at -1: they stood
+  13 px over their ring. The tank's soles are about 18 px ABOVE its origin:
+  its ring sat about 30 px under them.
+- **The fix.** `DescentRun.ward_ring_at(player)` returns the class's own
+  `aim_ring_feet()` - the spot each class already gives its aim ring
+  (warrior 0,12.5; mage 0,-1; healer -1,-1; tank its orange ring's middle,
+  about -0.5,-18). `WARD_RING_AT` is kept only as the fallback for a body
+  that says nothing. The stack pips under the ring move with it.
+- Test: `_test_the_ward_ring_at_each_class_feet()` (testrunner_14). The
+  Descent's own ward tests (`_test_the_descent_is_kinder`,
+  `_test_the_descent_together`) still pass.
+
 ### The town's big tree, black behind its crown (0.194.1)
 
 - **The owner: "this is bugging me add the 2 black tiles there"** - a grey

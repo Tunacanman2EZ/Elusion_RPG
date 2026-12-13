@@ -394,7 +394,8 @@ const NOTICE := 900.0
 const CAMERA_LIMITS := Rect2(0, 0, 640, 408)
 # None placed nearer the player than this.
 const SPAWN_CLEAR := 90.0
-# The ward's ring, under your feet (from your origin), and how wide.
+# The ward's ring, under your feet (from your origin), and how wide. The
+# spot is only the fallback: ward_ring_at() asks the class (0.194.2).
 const WARD_RING_AT := Vector2(0, 12)
 const WARD_RING_RADIUS := 13.0
 const DECOR := ["res://scene/crypt/skullpile.tscn", "res://scene/crypt/bones.tscn", "res://scene/crypt/urn.tscn",
@@ -694,9 +695,20 @@ func _place_ward_ring() -> void:
 		_ward_ring.z_index = -1
 		_ward_ring.draw.connect(_draw_ward_ring.bind(_ward_ring))
 		player.add_child(_ward_ring)
-		_ward_ring.position = WARD_RING_AT
+		_ward_ring.position = ward_ring_at(player)
 		_ward_ring.reset_physics_interpolation()
 	_ward_ring.queue_redraw()
+
+
+static func ward_ring_at(player: Node) -> Vector2:
+	"""Where the ward's ring goes on `player`: round its own feet, which each
+	class says (aim_ring_feet(), the aim ring's). One spot for every class
+	(WARD_RING_AT, 12 px down) was the warrior's feet only: the owner, on the
+	mage, "why douse character look like its floating?" - the mage and the
+	healer stood 13 px above their ring, the tank 28 (0.194.2)."""
+	if player != null and player.has_method("aim_ring_feet"):
+		return player.call("aim_ring_feet")
+	return WARD_RING_AT
 
 
 func _drop_ward_ring() -> void:

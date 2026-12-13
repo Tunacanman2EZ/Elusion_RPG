@@ -4972,6 +4972,32 @@ func _test_the_town_tree_has_black_behind_it() -> void:
 	town.free()
 
 
+# 0.194.2. The owner, on the mage in the Descent: "why douse character look
+# like its floating?" The ward's gold ring sat 12 px under every class's
+# origin - the warrior's feet only. Now each class's own feet, the spot its
+# aim ring already uses (aim_ring_feet()).
+func _test_the_ward_ring_at_each_class_feet() -> void:
+	section("THE WARD'S RING - round each class's own feet, so nobody floats over it")
+	const Run := preload("res://src/world/descent/descentrun.gd")
+	var spots: Dictionary = {}
+	var wrong: Array = []
+	for c in ["warrior", "mage", "healer", "tank"]:
+		var body: Node2D = (load("res://scene/characters/%s.tscn" % c) as PackedScene).instantiate() as Node2D
+		var at: Vector2 = Run.ward_ring_at(body)
+		spots[c] = at
+		if not body.has_method("aim_ring_feet") or at != body.call("aim_ring_feet"):
+			wrong.append(c)
+		body.free()
+	check("each class's ring is where it says its feet are: %s" % [spots], wrong.is_empty(), wrong)
+	check("  the mage and the healer stand on theirs, not 13 px above it; the tank's is up at its soles",
+		absf(float(spots["mage"].y)) <= 2.0 and absf(float(spots["healer"].y)) <= 2.0
+		and float(spots["tank"].y) < -10.0, spots)
+	check("  the warrior's is where it always was, and a body that says nothing gets the old spot",
+		absf(float(spots["warrior"].y) - Run.WARD_RING_AT.y) <= 1.0 and Run.ward_ring_at(null) == Run.WARD_RING_AT
+		and _code_src("res://src/world/descent/descentrun.gd").contains("_ward_ring.position = ward_ring_at(player)"),
+		[spots["warrior"]])
+
+
 # =============================================================================
 # EVERY AREA (0.194.0)
 # =============================================================================
