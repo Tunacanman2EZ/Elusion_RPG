@@ -690,6 +690,7 @@ func _build_mesh() -> void:
 	add_child(_mesh)
 	_mesh_ring = MeshRing.new()
 	_mesh_ring.wear(_mesh, 16)
+	_mesh_ring.warm_sizes()
 
 
 func draw_in_front_of(wall_foot: float) -> void:
@@ -713,6 +714,7 @@ func _build_front() -> void:
 	add_child(_front)
 	_front_ring = MeshRing.new()
 	_front_ring.wear(_front, 16)
+	_front_ring.warm_sizes()
 	_front.visible = not LagTests.hide_slimes
 	set_arena(arena)
 

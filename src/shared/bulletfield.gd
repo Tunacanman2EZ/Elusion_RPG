@@ -284,6 +284,8 @@ func _ready() -> void:
 	RenderingServer.multimesh_set_physics_interpolated(_multimesh.get_rid(), false)
 	_ring = MeshRing.new()
 	_ring.wear(drawer, STRIDE)
+	# Every size it can grow to, drawn once as the area arrives (0.194.3).
+	_ring.warm_sizes()
 
 
 func _fit_culling() -> void:

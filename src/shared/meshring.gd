@@ -163,3 +163,140 @@ func _with_blanks(buffer: PackedFloat32Array, count: int, slots: int, most: int)
 	var sent: PackedFloat32Array = buffer.slice(0, count * stride)
 	sent.append_array(_blank if _blank.size() == gap else _blank.slice(0, gap))
 	return sent
+
+
+# =============================================================================
+# EVERY SIZE WARMED ON ARRIVAL (0.194.3)
+# =============================================================================
+#
+# The owner's readout, the warrior's Descent after floor 6: five frames of
+# 20 to 22 ms of drawing in one second as the keeper cast, "spikes appear x10",
+# and hitches at the boss's casts (19%) and volleys. Measured in the container
+# (zz/descentbench.gd, floor 7's keeper): candles on or off drew the same (104
+# draws either way); what changed mid-fight was the slots - the bullets 64 ->
+# 128 -> 256, the spike rings and sparks 64 -> 128 - each a number the browser
+# had not drawn before, which is the 20 ms of THE COUNT DRAWN IS THE STALL
+# above. The browser keeps the few it has built, so each is paid once, but in
+# the middle of a fight.
+#
+# So a drawer that comes with its area (bullets, spike rings and sparks, the
+# horde, the Healer's Run's shots) calls warm_sizes() as it is made: for
+# WARM_FRAMES frames it draws one blank copy of itself at each of WARM_SIZES -
+# its own mesh, material, texture, layout and light mask, so it is the very
+# drawing the fight will ask for, every transform zero so nothing shows. Once
+# a session for each look in each area (lit and unlit are drawn differently,
+# and an area's lights decide which). Not the effects' particles
+# (fxparticles.gd): a kind of those is made at its first use, mid-fight, where
+# five sizes at once would be the stall itself.
+const WARM_SIZES := [64, 128, 256, 512, 1024]
+const WARM_FRAMES := 3
+# Looks warmed this session, by look_of() and area.
+static var _warmed: Dictionary = {}
+# [canvas items, multimeshes] drawn now, and the frames they have left.
+var _warm_items: Array[RID] = []
+var _warm_multis: Array[RID] = []
+var _warm_left: int = 0
+var _warm_tree: SceneTree = null
+
+
+static func look_of(on: MultiMeshInstance2D) -> int:
+	"""What makes a drawing a different one to the browser: the shader (by its
+	code) or the plain material's blend and light, the mesh's layout, the
+	MultiMesh's, a texture or none, lit or not."""
+	var multi: MultiMesh = on.multimesh
+	var material_key: Variant = 0
+	if on.material is ShaderMaterial and (on.material as ShaderMaterial).shader != null:
+		material_key = (on.material as ShaderMaterial).shader.code.hash()
+	elif on.material is CanvasItemMaterial:
+		var plain: CanvasItemMaterial = on.material
+		material_key = [plain.blend_mode, plain.light_mode]
+	# Which arrays the mesh has (a QuadMesh has no surface_get_format()).
+	var mesh_format: int = -1
+	if multi != null and multi.mesh != null and multi.mesh.get_surface_count() > 0:
+		mesh_format = 0
+		var arrays: Array = multi.mesh.surface_get_arrays(0)
+		for k in arrays.size():
+			if arrays[k] != null:
+				mesh_format |= 1 << k
+	return hash([material_key, mesh_format, multi.transform_format if multi != null else -1,
+		multi.use_colors if multi != null else false, multi.use_custom_data if multi != null else false,
+		on.texture != null, on.light_mask != 0])
+
+
+func warm_sizes() -> int:
+	"""Each of WARM_SIZES drawn once, blank, as this drawer will draw it (see
+	above). How many were drawn: none for a look already warmed in this area,
+	or a drawer not yet on screen (it is warmed when it gets there)."""
+	if drawer == null or drawer.multimesh == null or drawer.multimesh.mesh == null:
+		return 0
+	if not drawer.is_inside_tree():
+		if not drawer.tree_entered.is_connected(warm_sizes):
+			drawer.tree_entered.connect(warm_sizes, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+		return 0
+	var tree: SceneTree = drawer.get_tree()
+	var area: String = tree.current_scene.scene_file_path if tree.current_scene != null else ""
+	var key: int = hash([look_of(drawer), area])
+	if _warmed.has(key):
+		return 0
+	_warmed[key] = true
+	var multi: MultiMesh = drawer.multimesh
+	var floats: int = 8 + (4 if multi.use_colors else 0) + (4 if multi.use_custom_data else 0)
+	var texture: RID = drawer.texture.get_rid() if drawer.texture != null else RID()
+	for size in WARM_SIZES:
+		var copy: RID = RenderingServer.multimesh_create()
+		RenderingServer.multimesh_set_mesh(copy, multi.mesh.get_rid())
+		RenderingServer.multimesh_allocate_data(copy, size, RenderingServer.MULTIMESH_TRANSFORM_2D,
+			multi.use_colors, multi.use_custom_data)
+		var zeros := PackedFloat32Array()
+		zeros.resize(size * floats)
+		RenderingServer.multimesh_set_buffer(copy, zeros)
+		# Drawn wherever the view is: zero transforms sit at the origin.
+		RenderingServer.multimesh_set_custom_aabb(copy, AABB(Vector3(-1.0e6, -1.0e6, -1.0), Vector3(2.0e6, 2.0e6, 2.0)))
+		RenderingServer.multimesh_set_physics_interpolated(copy, false)
+		var item: RID = RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(item, drawer.get_canvas_item())
+		RenderingServer.canvas_item_set_light_mask(item, drawer.light_mask)
+		if drawer.material != null:
+			RenderingServer.canvas_item_set_material(item, drawer.material.get_rid())
+		RenderingServer.canvas_item_add_multimesh(item, copy, texture)
+		_warm_multis.append(copy)
+		_warm_items.append(item)
+	_warm_left = WARM_FRAMES
+	_warm_tree = tree
+	if not tree.process_frame.is_connected(_warm_tick):
+		tree.process_frame.connect(_warm_tick)
+	return WARM_SIZES.size()
+
+
+func _warm_tick() -> void:
+	_warm_left -= 1
+	if _warm_left > 0:
+		return
+	if _warm_tree != null and _warm_tree.process_frame.is_connected(_warm_tick):
+		_warm_tree.process_frame.disconnect(_warm_tick)
+	_warm_tree = null
+	_free_warm()
+
+
+func warming() -> int:
+	"""How many blank copies are being drawn now (the suite reads it)."""
+	return _warm_items.size()
+
+
+func _free_warm() -> void:
+	for item in _warm_items:
+		RenderingServer.free_rid(item)
+	for copy in _warm_multis:
+		RenderingServer.free_rid(copy)
+	_warm_items.clear()
+	_warm_multis.clear()
+
+
+func _notification(what: int) -> void:
+	# Gone before its frames were up: the copies go with it. Inline - a
+	# RefCounted being deleted cannot call its own functions.
+	if what == NOTIFICATION_PREDELETE:
+		for item in _warm_items:
+			RenderingServer.free_rid(item)
+		for copy in _warm_multis:
+			RenderingServer.free_rid(copy)

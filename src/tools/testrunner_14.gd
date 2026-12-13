@@ -4998,6 +4998,120 @@ func _test_the_ward_ring_at_each_class_feet() -> void:
 		[spots["warrior"]])
 
 
+# 0.194.3. The owner's readout from the warrior's Descent after floor 6:
+# drawing hitches as the keeper cast and its volleys came. Measured in the
+# container on floor 7's keeper, candles on or off drew the same; what changed
+# mid-fight was the batches' slots, each new number a stall in the browser
+# (meshring.gd, THE COUNT DRAWN IS THE STALL). Now every size is drawn once,
+# blank, as the area arrives.
+func _test_batches_warm_every_size() -> void:
+	section("EVERY SIZE WARMED ON ARRIVAL (0.194.3) - bullets, spike rings, sparks, the horde and the Healer's Run shots")
+	const Ring := preload("res://src/shared/meshring.gd")
+	var shader := Shader.new()
+	shader.code = "shader_type canvas_item;\n// the warm test, %d\nvoid fragment() { COLOR = vec4(1.0); }\n" % Time.get_ticks_usec()
+	var drawers: Array = []
+	var rings: Array = []
+	for k in 2:
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_2D
+		multi.use_colors = true
+		multi.use_custom_data = true
+		multi.mesh = QuadMesh.new()
+		multi.instance_count = 0
+		var shading := ShaderMaterial.new()
+		shading.shader = shader
+		var drawer := MultiMeshInstance2D.new()
+		drawer.multimesh = multi
+		drawer.material = shading
+		add_child(drawer)
+		var ring: RefCounted = Ring.new()
+		ring.call("wear", drawer, 16)
+		drawers.append(drawer)
+		rings.append(ring)
+	var first: int = int(rings[0].call("warm_sizes"))
+	var copies: Array = rings[0].get("_warm_multis")
+	var sizes: Array = []
+	var blank: bool = true
+	for copy in copies:
+		sizes.append(RenderingServer.multimesh_get_instance_count(copy))
+		var buffer: PackedFloat32Array = RenderingServer.multimesh_get_buffer(copy)
+		if buffer.size() > 0 and (buffer.count(0.0) != buffer.size()):
+			blank = false
+	check("a batch set up with its area draws itself once at each size it can grow to: %s" % [sizes],
+		first == Ring.WARM_SIZES.size() and int(rings[0].call("warming")) == Ring.WARM_SIZES.size()
+		and (sizes == Ring.WARM_SIZES or sizes.count(0) == sizes.size()), [first, sizes])
+	check("  every copy blank - all zeros, so nothing of it shows", blank)
+	check("  a second batch of the same look in the same area draws nothing more",
+		int(rings[1].call("warm_sizes")) == 0 and int(rings[1].call("warming")) == 0)
+	for k in Ring.WARM_FRAMES + 1:
+		await get_tree().process_frame
+	check("  the copies are gone after %d frames" % Ring.WARM_FRAMES, int(rings[0].call("warming")) == 0)
+	check("  the sizes reach past floor 7's keeper fight (bullets 256, rings and sparks 128), to %d" % Ring.WARM_SIZES.max(),
+		Ring.WARM_SIZES.has(128) and Ring.WARM_SIZES.has(256) and int(Ring.WARM_SIZES.max()) >= 512
+		and Ring.WARM_SIZES.all(func(n: int) -> bool: return n == nearest_po2(n)))
+	var callers: Dictionary = {
+		"res://src/shared/bulletfield.gd": "_ring.warm_sizes()",
+		"res://src/projectiles/spikefx.gd": "_spark_send.warm_sizes()",
+		"res://src/world/endless/swarm.gd": "_front_ring.warm_sizes()",
+		"res://src/world/healerrun/healerrun.gd": "_shot_send.warm_sizes()",
+	}
+	var missing: Array = []
+	for path in callers:
+		if not _code_src(path).contains(callers[path]):
+			missing.append(path.get_file())
+	var spikes: String = _code_src("res://src/projectiles/spikefx.gd")
+	check("  the bullets, spike rings and sparks, the horde and the Healer's Run shots each warm; the effects' particles do not (made mid-fight)",
+		missing.is_empty() and spikes.contains("_ring_send.warm_sizes()") and _code_src("res://src/world/endless/swarm.gd").contains("_mesh_ring.warm_sizes()")
+		and not _code_src("res://src/shared/fxparticles.gd").contains("warm_sizes()"), missing)
+	check("  the spike rings' and sparks' buffers grow in powers of two, so every size they draw is one warmed",
+		spikes.contains("_ring_buf.resize(maxi(ROOM, nearest_po2((i + 1) * 2)) * RING_STRIDE)")
+		and spikes.contains("_spark_buf.resize(maxi(ROOM, nearest_po2((i + 1) * 2)) * SPARK_STRIDE)"))
+	for d in drawers:
+		(d as Node).queue_free()
+
+
+# 0.194.3. Knocked out alone in the Descent, the hit that does it ends the run
+# inside take_damage() (descentrun.gd knock_out() -> _end_run()), which takes
+# every shot away - the zone's hits with them - while BulletZone was still
+# counting them: "Out of bounds get index 2", in the floor 7 bench.
+func _test_a_knock_out_mid_volley() -> void:
+	section("A HIT THAT ENDS THE RUN MID-VOLLEY (0.194.3) - the count stops, no error")
+	const Targets := preload("res://src/shared/targets.gd")
+	var world := Node2D.new()
+	add_child(world)
+	var zone := BulletZone.new()
+	world.add_child(zone)
+	zone.set_process(false)
+	var origin := Vector2(-52000, -52000)
+	zone.field.bounds = Rect2(origin - Vector2(300, 300), Vector2(600, 600))
+	var victim_code := GDScript.new()
+	victim_code.source_code = "extends Node2D\nvar zone: Node = null\nvar is_dying: bool = false\nvar taken: int = 0\n\n\nfunc take_damage(_amount: int, _element: int = 0) -> void:\n\ttaken += 1\n\tzone.field.clear()\n"
+	victim_code.reload()
+	var victim := Node2D.new()
+	victim.set_script(victim_code)
+	victim.set("zone", zone)
+	world.add_child(victim)
+	victim.global_position = origin
+	# The zone hits the first in "player": the others step out for this.
+	var others: Array = get_tree().get_nodes_in_group(&"player")
+	for other in others:
+		(other as Node).remove_from_group(&"player")
+	victim.add_to_group(&"player")
+	for k in 3:
+		zone.field.spawn(Targets.body_point(victim), 0.0, 0.0, Color.WHITE, true, 0.0, 0.0, 14.0, 5, 0)
+	var errors_before: int = _script_errors.count if _script_errors != null else 0
+	zone._process(0.016)
+	var errors_after: int = _script_errors.count if _script_errors != null else 0
+	check("three shots on a player whose first hit ends the run: one hit taken, no script error, nothing left flying",
+		int(victim.get("taken")) == 1 and errors_after == errors_before and zone.field.count == 0,
+		[victim.get("taken"), errors_after - errors_before, zone.field.count])
+	victim.remove_from_group(&"player")
+	for other in others:
+		if is_instance_valid(other):
+			(other as Node).add_to_group(&"player")
+	world.free()
+
+
 # =============================================================================
 # EVERY AREA (0.194.0)
 # =============================================================================

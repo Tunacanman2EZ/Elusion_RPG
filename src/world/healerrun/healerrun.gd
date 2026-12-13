@@ -1318,6 +1318,7 @@ func _make_shots() -> void:
 	RenderingServer.multimesh_set_physics_interpolated(_shot_mesh.get_rid(), false)
 	_shot_send = MeshRing.new()
 	_shot_send.wear(drawer, BulletField.STRIDE)
+	_shot_send.warm_sizes()
 
 
 # =============================================================================

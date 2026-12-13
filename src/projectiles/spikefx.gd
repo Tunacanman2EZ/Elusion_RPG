@@ -172,8 +172,10 @@ func _ready() -> void:
 	_spark_mat = _sparks.material as ShaderMaterial
 	_ring_send = MeshRing.new()
 	_ring_send.wear(_rings, RING_STRIDE)
+	_ring_send.warm_sizes()
 	_spark_send = MeshRing.new()
 	_spark_send.wear(_sparks, SPARK_STRIDE)
+	_spark_send.warm_sizes()
 	for i in ELEMENTS:
 		_motion.append(Vector4.ZERO)
 		_shape.append(Vector4.ZERO)
@@ -286,7 +288,8 @@ func add_ring(spike: Node2D, telegraph: float, radius: float, colour: Color) -> 
 	_ring_end.append(now + telegraph)
 	_slot_of[id] = i
 	if _ring_buf.size() < (i + 1) * RING_STRIDE:
-		_ring_buf.resize(maxi(ROOM, (i + 1) * 2) * RING_STRIDE)
+		# In powers of two (0.194.3): every size drawn is one MeshRing warmed.
+		_ring_buf.resize(maxi(ROOM, nearest_po2((i + 1) * 2)) * RING_STRIDE)
 	var o: int = i * RING_STRIDE
 	for k in 8:
 		_ring_buf[o + k] = 0.0
@@ -357,7 +360,7 @@ func burst(at: Vector2, element: int, patch: Vector2, numbers: Dictionary) -> vo
 	_learn(element, numbers)
 	var i: int = _spark_end.size()
 	if _spark_buf.size() < (i + 1) * SPARK_STRIDE:
-		_spark_buf.resize(maxi(ROOM, (i + 1) * 2) * SPARK_STRIDE)
+		_spark_buf.resize(maxi(ROOM, nearest_po2((i + 1) * 2)) * SPARK_STRIDE)
 	var o: int = i * SPARK_STRIDE
 	var here: Vector2 = to_local(at)
 	_spark_buf[o] = 1.0

@@ -16193,6 +16193,47 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### Every batch size warmed on arrival, and a knock-out mid-volley (0.194.3)
+
+- **The owner's readout, the warrior's Descent after floor 6:** 173 of
+  14,778 frames over 25 ms, mostly "drawing" - five of 20-22 ms in one
+  second as the keeper cast ("spikes appear x10", +14.9k triangles); boss
+  casts 19% hitched, monsters dying 9%, spikes appearing 7%. No "first
+  draws" on it, so no look went unwarmed.
+- **Measured (zz/descentbench.gd, sandbox only):** floor 7's keeper room,
+  the candles switched off and on every 90 frames: 104 draws a frame either
+  way, the same triangles. **Not the candles** (the first guess, wrong).
+  The triangle jumps are the spike rings' blank slots (MeshRing draws every
+  slot: 72 rings -> 128 slots x 240 triangles) - harmless. What changed
+  mid-fight was the slots: bullets 64 -> 128 -> 256, rings and sparks 64 ->
+  128, each a number the browser had not drawn (meshring.gd THE COUNT DRAWN
+  IS THE STALL, 0.174.2: about 20 ms each on his card). The best lead, not
+  proven on his machine.
+- **The fix.** `MeshRing.warm_sizes()`: for `WARM_FRAMES` (3) frames, one
+  blank copy of the drawer at each of `WARM_SIZES` (64..1024) - its own mesh,
+  material, texture, layout and light mask (RenderingServer items under the
+  drawer's item, all-zero buffers, a huge custom AABB) - once a session per
+  look (`look_of()`) per area. Called right after `wear()` by the drawers
+  that come with an area: bulletfield.gd, spikefx.gd (rings, sparks),
+  swarm.gd (both), healerrun.gd. NOT fxparticles.gd: a kind is made at its
+  first use, mid-fight, where five sizes at once would be the stall.
+  spikefx.gd's ring and spark buffers now grow in powers of two
+  (`nearest_po2`), so no odd size (130, 144) is ever drawn unwarmed.
+- **Knock-out mid-volley.** Solo in the Descent, the blow that would kill
+  calls `knock_out()` -> `_end_run()` -> `clear_enemy_shots()` ->
+  `field.clear()` INSIDE `take_damage()`, while BulletZone._process() was
+  still looping the hits: "Out of bounds get index 2". The loop now stops
+  when the list is shorter than its count.
+- Gotchas met: `Mesh.surface_get_format()` is ArrayMesh's only (a QuadMesh
+  has none: read `surface_get_arrays()`); a RefCounted at
+  NOTIFICATION_PREDELETE cannot call its own functions (inline the frees);
+  headless runs report a RenderingServer MultiMesh's count as 0 (the test
+  allows it; under opengl3 it reads 64..1024).
+- Tests: `_test_batches_warm_every_size()`, `_test_a_knock_out_mid_volley()`
+  (testrunner_14; the second sabotaged and watched go red). To confirm on
+  his PC: the Descent's floors 6-7 again, the readout pasted - the drawing
+  hitches at "spikes appear" and "boss casts" should drop.
+
 ### The Descent's ward ring at each class's feet (0.194.2)
 
 - **The owner, on his mage in the Descent: "why douse character look like

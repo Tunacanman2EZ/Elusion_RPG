@@ -351,6 +351,13 @@ func _process(delta: float) -> void:
 		_mercy_until_ms = Time.get_ticks_msec() + int(CHIP_MERCY * 1000.0)
 	# Each its own hit, so each is armoured, resisted and numbered on its own.
 	for n in field.hits.size():
+		# A HIT CAN EMPTY THE LIST (0.194.3). Knocked down in the Descent, the
+		# run ends inside take_damage() and takes every shot away
+		# (clear_enemy_shots() -> field.clear()), hits and all, with the loop
+		# still counting: "Out of bounds get index 2", in the container's
+		# floor 7 bench.
+		if n >= field.hits.size():
+			break
 		var hit: Vector2i = field.hits[n]
 		if bool(player.get("is_dying")):
 			break
