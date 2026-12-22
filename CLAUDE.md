@@ -16193,6 +16193,33 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The welcome card says the town as it is (0.194.4)
+
+The owner: "but the welcome card gives wrong directions" (the diagnostic of
+22 Dec). The town was rebuilt in 0.185.0 - portal 1 gone, a new spawn, a first
+fight on the way in - and the card went on saying "Walk south down the road.
+The portal there takes you to the town square".
+- **The way, walked** (zz/townwalk.gd, sandbox only: a 7 px circle on a 16 px
+  grid from `playerspawn` over elusion.tscn's own collision): north out of the
+  small room, east along the road, north to the slimes; the corridor west, the
+  road south, west into the square. The shop is at its west end, the Big
+  Field's portal on its north side (its picture is at about (-1, 495); the
+  Area2D's root is 391 px above it). `WELCOME_LINES` says it in three numbered
+  steps, `TOUCH_WELCOME_LINES` in two lines of its four.
+- **"for every class"**: the shop's free mythics cover all four since the
+  healer's Gold Staff. The card still said "most".
+- **Right-click is every class's skill**: the card named the healer's aura
+  alone. The Aura, the Chain, the Dome, and the warrior's Axes with the Double
+  Axe in hand (each class's `touch_skill_name()`). README's table too.
+- **Held to the scene.** `_test_the_way_to_the_first_fight()` (testrunner_8)
+  reads the spawn, the first monster, the shop and the portal out of
+  elusion.tscn and holds the card's words to them, on a keyboard and a phone:
+  north, east, west, south in that order, one portal, a free weapon for each
+  class in `ShopData.free`. The old first line put back failed it. **Move the
+  town about and this test says the card is out of date.**
+- The site's Guide had two old lines as well (eight hours to level 22, and no
+  mythic for the healer); both corrected.
+
 ### Every batch size warmed on arrival, and a knock-out mid-volley (0.194.3)
 
 - **The owner's readout, the warrior's Descent after floor 6:** 173 of

@@ -35,7 +35,7 @@ Options also sets the **text size** (up to 150%, for a big screen or one across 
 | Move | W A S D, or the arrow keys |
 | Sprint | hold Shift |
 | Attack, aiming with the mouse (with no mouse on the game, the way you face) | Space, or left-click |
-| Healer: drop a healing aura at the mouse | right-click |
+| Your class skill: the healer's Aura, the mage's Chain, the tank's Dome, the warrior's Axes (with the Double Axe) | right-click |
 | Use the shop, bank, fire or fishing spot | E |
 | Use the item on a hotbar key | 1 to 0 |
 | Bag, Gear, Stats, Map, Kills | I, G, C, M, K |

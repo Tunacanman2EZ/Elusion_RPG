@@ -40,19 +40,22 @@ const UNBOUND_COLOR := Color(0.95, 0.55, 0.45)
 const WHAT_COLOR := Color(0.85, 0.82, 0.74)
 const KEY_COLOR := Color(1.0, 0.86, 0.5)
 
-# THE WAY OUT OF TOWN, walked on day 1 rather than read off the map: south from
-# where you appear, the first portal drops you in the town square by the shop,
-# and the road north out of the square ends at the Field's portal.
+# THE WAY THROUGH TOWN (0.194.4), walked from the spawn on the town as it is
+# built: north out of the small room, east along the road, north to the first
+# fight; then the corridor west, the road south, and west into the square. Until
+# 0.194.4 this sent a new player south to a portal 0.185.0 took away.
+# _test_the_way_to_the_first_fight() holds these words to where elusion.tscn has
+# the spawn, the first fight, the shop and the portal: move one and it says so.
 const WELCOME_LINES := [
-	"Walk south down the road. The portal there takes you to the town square,",
-	"where the shop is. From the square, walk north up the road to the portal",
-	"to the Big Field, where the fighting is.",
+	"1. First fight: north, then east, then north again. Follow the gold arrow.",
+	"2. Town square: west along the road, then south. The shop is at its west end.",
+	"3. The Big Field: through the portal on the north side of the square.",
 	"Every enemy shows its health above its head. Start with the small ones.",
 	# THE FIRST POTIONS AND THE FREE WEAPON (0.92.0): a new character starts
 	# with potions on its first keys, and nothing told a new player the shop
-	# gives a mythic weapon away. Not the healer's yet - hence "most".
-	"Your first potions are on hotbar key 1. The shop has a free mythic",
-	"weapon for most classes: look on its Free shelf before the Field.",
+	# gives a mythic weapon away. Every class's since the healer's Gold Staff.
+	"Your first potions are on hotbar key 1. The shop has a free mythic weapon",
+	"for every class: take yours from its Free shelf before the Big Field.",
 ]
 
 const WELCOME_FOOTER := "Press %s any time to see these keys again."
@@ -77,7 +80,10 @@ const ROWS := [
 	["Move", "move"],
 	["Sprint", "sprint"],
 	["Attack, aiming with the mouse", "attack"],
-	["Healer: drop a healing aura at the mouse", "Right-click"],
+	# EVERY CLASS HAS ONE (0.194.4): the Aura, the Chain, the Dome, and the
+	# warrior's Axes with the Double Axe in hand (each class's
+	# touch_skill_name()). The card named the healer's alone.
+	["Your class skill (the warrior's needs the Double Axe)", "Right-click"],
 	["Use the shop, bank, fire or fishing spot", "interact"],
 	["Use the item on a hotbar key", "hotbar"],
 	["Put an item on a hotbar key", "Drag it from your bag"],
@@ -102,7 +108,7 @@ const TOUCH_ROWS := [
 	# WHERE THE THUMB IS (0.145.0, 0.145.1): a tap anywhere strikes there.
 	["Attack", "Tap where to strike; hold to keep on"],
 	["Aim an attack", "Slide the thumb that holds it"],
-	["Healer: drop a healing aura", "Aura: a tap at your feet, a drag to place it"],
+	["Your class skill", "Its own button: tap it, or drag to aim"],
 	["Use the shop, bank, fire or fishing spot", "Use"],
 	["Use the item on a hotbar key", "Tap the key"],
 	["Put an item on a hotbar key", "Drag it from your bag"],
@@ -127,10 +133,10 @@ const TOUCH_FOOTER := "Menu, then Controls, shows this card again."
 # sizes and places every window from what it holds, and a scaled one would
 # be measured at the wrong size.
 const TOUCH_WELCOME_LINES := [
-	"Walk south to the portal. It takes you to the town square and the shop.",
-	"From the square, walk north to the Big Field portal and the fighting.",
+	"Go north, east, then north to your first fight: the gold arrow points there.",
+	"Then west and south to the town square, the shop and the Big Field portal.",
 	"Start with the small enemies. Options is in Menu, bottom left.",
-	"Potions are on key 1. The shop has a free mythic weapon for most classes.",
+	"Potions are on key 1. The shop has a free mythic weapon for every class.",
 ]
 const TOUCH_WELCOME_ROWS := [
 	["Move", "A thumb anywhere on the left"],

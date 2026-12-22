@@ -3256,6 +3256,36 @@ func _test_the_way_to_the_first_fight() -> void:
 	var find_src: String = _func_body(_code_src("res://src/ui/guide.gd"), "func _find_target(")
 	check("  in town the » points at the nearest monster, and at the Big Field's portal while none stands",
 		find_src.contains("area == \"elusion\" or area == \"bigfield\"") and find_src.contains("target = _portal(scene, TownPortalField)"))
+	# THE WELCOME'S WORDS AGAINST THE TOWN (0.194.4). The town was rebuilt in
+	# 0.185.0 and the card went on sending new players to a portal that was
+	# gone. So its directions are held to where the scene has each thing.
+	var shop_house: Node2D = town.find_child("shophouse", true, false) as Node2D
+	var placed: bool = spawn != null and field != null and shop_house != null and not monsters.is_empty()
+	var first: Vector2 = (monsters[0] as Node2D).global_position if not monsters.is_empty() else Vector2.ZERO
+	check("the welcome's way is the town's: the first fight north and east of the spawn, the shop and the portal west of it, the portal north of the shop",
+		placed and first.y < spawn.global_position.y - 200.0 and first.x > spawn.global_position.x + 200.0
+		and field.global_position.x < first.x - 1000.0 and shop_house.global_position.x < field.global_position.x
+		and field.global_position.y < shop_house.global_position.y - 100.0,
+		[spawn.global_position, first, field.global_position, shop_house.global_position] if placed else [])
+	var free_for: Dictionary = {}
+	for free_id in (load("res://data/shops/generalstore.tres") as Resource).get("free"):
+		# The file's own words, not the item: a clone has no item art to load it with.
+		var item_text: String = FileAccess.get_file_as_string("res://data/items/weapons/%s.tres" % str(free_id))
+		for class_id in ["warrior", "mage", "tank", "healer"]:
+			if item_text.contains("required_classes = Array[String]([\"%s\"])" % class_id):
+				free_for[class_id] = true
+	for touch in [false, true]:
+		var words: String = ControlsPanel.welcome_words(touch).to_lower()
+		check("  and the card says it (%s): north, east, west, south, in that order, and one portal - the town has one" % ("a phone" if touch else "a keyboard"),
+			words.find("north") >= 0 and words.find("north") < words.find("east") and words.find("east") < words.find("west")
+			and words.find("west") < words.find("south") and words.count("portal") == 1 and not words.contains("walk south"), words)
+		check("  and a free weapon for every class, which the shop has", words.contains("every class") and free_for.size() == 4, free_for)
+	var skills: Array = []
+	for hero in ["warrior", "mage", "tank", "healer"]:
+		if _code_src("res://src/characters/%s.gd" % hero).contains("func touch_skill_name("):
+			skills.append(hero)
+	check("  and right-click as every class's skill, which all four have", skills.size() == 4
+		and ControlsPanel.ROWS.any(func(row: Array) -> bool: return String(row[0]).begins_with("Your class skill")), skills)
 	town.queue_free()
 	await get_tree().process_frame
 	var far: Dictionary = GuideScript.place(Vector2(100, 100), Vector2(600, 100))

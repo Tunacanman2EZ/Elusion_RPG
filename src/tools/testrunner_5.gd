@@ -2085,9 +2085,9 @@ func _test_the_first_five_minutes() -> void:
 	for i in range(0, card.key_grid.get_child_count() - 1, 2):
 		keys[(card.key_grid.get_child(i) as Label).text] = (card.key_grid.get_child(i + 1) as Label).text
 	check("the Controls card has a line for every row", keys.size() == ControlsPanel.ROWS.size(), keys.size())
-	check("  Space or left-click attacks, Shift sprints, E uses, H is the card - and right-click is the healer's aura",
+	check("  Space or left-click attacks, Shift sprints, E uses, H is the card - and right-click is every class's skill (0.194.4)",
 		keys.get("Attack, aiming with the mouse") == "Space or left-click" and keys.get("Sprint") == "Hold Shift"
-		and keys.get("Healer: drop a healing aura at the mouse") == "Right-click"
+		and keys.get("Your class skill (the warrior's needs the Double Axe)") == "Right-click"
 		and keys.get("Use the shop, bank, fire or fishing spot") == "E" and keys.get("This card") == "H", keys)
 	check("  W A S D walk, and the hotbar is 1 to 0",
 		keys.get("Move") == "W A S D or arrows" and keys.get("Use the item on a hotbar key") == "1 to 0",
