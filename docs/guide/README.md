@@ -14,7 +14,7 @@ A comment in the code that says `CLAUDE.md, "Some heading"` means the section of
 | [conventions.md](conventions.md) | things that look wrong on purpose, conventions, decided but not built, known gaps | 8 | 23 KB |
 | [layout.md](layout.md) | which folder holds what | 1 | 4 KB |
 | [release-and-art.md](release-and-art.md) | version numbers, exports, web deploy, game data export, art licences, deleting art | 11 | 33 KB |
-| [server.md](server.md) | server traps, shared monsters, kill receipts, other players, what the server owns | 23 | 40 KB |
+| [server.md](server.md) | server traps, shared monsters, kill receipts, other players, what the server owns | 24 | 42 KB |
 | [accounts-and-saves.md](accounts-and-saves.md) | sign-in, staff codes, tokens, characters, saves, deaths, reconnecting | 14 | 30 KB |
 | [combat.md](combat.md) | elements, classes and their attacks, aim, monsters' behaviour, damage | 44 | 114 KB |
 | [bosses.md](bosses.md) | boss fights and arenas, the Crowned, scaling | 23 | 68 KB |

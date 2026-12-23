@@ -180,7 +180,11 @@ func report_kill(enemy_id: String, at_position: Vector2, killer: Node) -> void:
 	# Same fix and same reasoning as pet.gd's _consume_pending_target(). It bites
 	# here because a failed request waits out the full timeout, and ten seconds
 	# is long enough to die, teleport, or return to character select.
-	var target: Node = _reward_target(killer)
+	#
+	# BEFORE _reward_target(), NOT INSIDE IT: from 19 September to 0.194.5 the raw
+	# killer was handed over here, and a kill answered after a portal lost its
+	# XP on the bar and its loot bag (_test_a_kill_answered_after_a_portal).
+	var target: Node = _reward_target(killer if is_instance_valid(killer) else null)
 
 	if _receipt_pending(res):
 		# THE SERVER NEVER SAW THE FIGHT, or not in time: nothing was paid, and
@@ -268,7 +272,8 @@ func report_endless_kill(enemy_id: String, killer: Node, game: String = "endless
 		await get_tree().create_timer(pause_ms / 1000.0).timeout
 		waited_ms += pause_ms
 		res = await kill_post.call("/api/minigames/kill", body.duplicate(), KILL_TIMEOUT)
-	var target: Node = _reward_target(killer)
+	# The player may be gone by now, as in report_kill().
+	var target: Node = _reward_target(killer if is_instance_valid(killer) else null)
 	if _receipt_pending(res):
 		if Time.get_ticks_msec() - _chest_unseen_said_at >= CHEST_UNSEEN_SAY_MSEC:
 			_chest_unseen_said_at = Time.get_ticks_msec()

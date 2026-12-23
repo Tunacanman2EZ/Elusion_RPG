@@ -489,6 +489,26 @@ it pays a kill only when its own count agrees the monster died.
 - **Seams**: `Combat.kill_post` (Api.post in the game) and
   `Combat.receipt_wait_seconds`. `_test_a_kill_waits_for_the_servers_receipt()`.
 
+### A kill answered after a portal still pays (0.194.6)
+
+`Combat.report_kill()` waits for the server, and a scene change frees the player
+while it does. A freed object handed to a typed parameter stops the function on
+that line, before the called function's own `is_instance_valid()` can run - and
+`_reward_target(killer)` was handed the raw killer right after the wait. So a
+kill answered after a portal (or after leaving the Endless or the Forge) was
+dropped on this side: the XP was saved but not shown, and the loot bag was never
+made, so 0.56.0's "at your feet in another area" could not happen.
+
+It was right on 13 September (`killer if is_instance_valid(killer) else null`),
+and the 19 September change that added `_reward_target()` took that out and left
+the comment that promised it. Both callers collapse the reference first again.
+**A helper that checks for a freed object cannot be the first to receive one:
+collapse at the call.** `_test_a_kill_answered_after_a_portal()` frees the player
+during the wait; every older kill test keeps its player alive.
+
+Found by reading, not by play: the owner's own local AI, asked for proof of every
+line it reported.
+
 ## Traps on the server side
 
 ### Two requests sent together used to read the same old number

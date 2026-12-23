@@ -1,5 +1,6 @@
 # testrunner_15.gd - part 15 of the suite (testrunner.gd says how it is
-# split; part 14 passed 280 KB): _test_gamedata_is_what_the_exporter_writes.
+# split; part 14 passed 280 KB): _test_gamedata_is_what_the_exporter_writes and
+# _test_a_kill_answered_after_a_portal.
 extends "res://src/tools/testrunner_14.gd"
 
 
@@ -51,3 +52,74 @@ func _test_gamedata_is_what_the_exporter_writes() -> void:
 	check("  and no file at all", Exporter.differences("", built).size() == 1)
 	print("  %d items, %d enemies and %d areas worked out again" % [
 		(built["items"] as Array).size(), (built["enemies"] as Array).size(), (built["areas"] as Dictionary).size()])
+
+
+# =============================================================================
+# A KILL ANSWERED AFTER A PORTAL
+# =============================================================================
+# A scene change frees the player while the server's answer is on its way, and
+# a freed object handed to a typed parameter stops the function on that line.
+# From 19 September to 0.194.5 _reward_target() was handed the raw killer after
+# the wait, so the answer was dropped: no XP on the bar and no loot bag, which
+# nothing finds again. Every other check here keeps its killer alive.
+func _test_a_kill_answered_after_a_portal() -> void:
+	section("A KILL ANSWERED AFTER A PORTAL - the player who was there is gone, the one who is here is paid")
+	var stand_script := GDScript.new()
+	stand_script.source_code = "extends Node2D\nvar xp: int = 0\nvar notices: Array = []\n" \
+		+ "func gain_xp(n: int) -> void:\n\txp += n\n" \
+		+ "func show_notice(message: String) -> void:\n\tnotices.append(message)\n"
+	stand_script.reload()
+	var stand_in := func() -> Node2D:
+		var made := Node2D.new()
+		made.set_script(stand_script)
+		made.add_to_group("player")
+		add_child(made)
+		return made
+	var kept_post: Callable = Combat.kill_post
+	var kept_token: String = Api.token
+	var kept_known: bool = Api.reachability_known
+	var kept_online: bool = Api.server_online
+	Api.token = "test-not-a-real-token"
+	var bags_before: Array = get_tree().get_nodes_in_group(&"lootbags")
+
+	# IN PLACE OF THE SERVER: the player goes and the next area's stands there,
+	# as a portal does it, and then the answer comes. Held in an array, because
+	# a lambda keeps the value a local had, not the local.
+	var players: Array = []
+	var answer: Array = []
+	Combat.kill_post = func(_path: String, _body: Dictionary, _timeout: float) -> Dictionary:
+		await get_tree().process_frame
+		(players[0] as Node).free()
+		players[0] = stand_in.call()
+		await get_tree().process_frame
+		return answer[0]
+
+	# CALLED, NOT AWAITED: a function that stops on an error is not one to wait for.
+	players.append(stand_in.call())
+	answer.append({"ok": true, "status": 200, "data": {"enemy_id": "bushmage", "xp_gained": 7,
+		"bag_id": "test-portal-bag", "contents": [{"position": 0, "item_id": "mediumhealthpotion", "quantity": 1}]}})
+	Api.reachability_known = true
+	Api.server_online = true
+	Combat.report_kill.call("bushmage", Vector2(40.0, 40.0), players[0])
+	await get_tree().create_timer(0.3).timeout
+	var bags: Array = get_tree().get_nodes_in_group(&"lootbags").filter(
+		func(bag: Node) -> bool: return not bags_before.has(bag))
+	check("the new area's player is given the XP", int(players[0].get("xp")) == 7, players[0].get("xp"))
+	check("  and the loot bag is there to be picked up", bags.size() == 1, bags.size())
+	for bag in bags:
+		(bag as Node).queue_free()
+
+	# THE SAME FROM A MINIGAME: leaving the Endless before the chest's answer.
+	answer[0] = {"ok": true, "status": 200, "data": {"pet_won": true, "contents": [], "cut": []}}
+	Api.reachability_known = true
+	Api.server_online = true
+	Combat.report_endless_kill.call("bushmage", players[0])
+	await get_tree().create_timer(0.3).timeout
+	check("  and a pet won in a minigame is still said after leaving it",
+		(players[0].get("notices") as Array).size() == 1, players[0].get("notices"))
+
+	Combat.kill_post = kept_post
+	Api.token = kept_token
+	Api.reachability_known = kept_known
+	Api.server_online = kept_online
+	(players[0] as Node).queue_free()

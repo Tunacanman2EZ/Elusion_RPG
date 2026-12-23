@@ -380,6 +380,7 @@ func _run_all() -> void:
 	await _test_batches_warm_every_size()
 	_test_a_knock_out_mid_volley()
 	_test_gamedata_is_what_the_exporter_writes()
+	await _test_a_kill_answered_after_a_portal()
 	await _test_measure_every_area()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()
