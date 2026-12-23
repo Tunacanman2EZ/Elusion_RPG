@@ -13,7 +13,7 @@
 # THE TEST SUITE CANNOT CATCH THIS AND NEVER WILL. It runs inside Godot, Godot
 # cannot see git, and every question it asks is "is this file present" - which
 # on the machine that wrote the file is always yes. Same shape as the
-# empty-directory trap in CLAUDE.md: a thing that exists for you and for nobody
+# empty-directory trap in docs/guide/how-to-work.md: a thing that exists for you and for nobody
 # who clones. The suite goes green while the repository is broken.
 #
 # So this asks from the other side. Not "is it here" but "would anyone else get

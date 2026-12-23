@@ -12,7 +12,7 @@ Elusion is a labour of love and an educational showcase. I started it with no co
 
 - **The code is free to use**, change and learn from, under the MIT License in [LICENSE](LICENSE).
 - **The art is not.** Some of it belongs to the artists who made it; [License](#license) and [assetlicense.md](assetlicense.md) say what is whose.
-- **Where to start:** [What's interesting in here](#whats-interesting-in-here) below points at the parts worth reading first, and `CLAUDE.md` is the long record of every trap this project fell into and how it got out.
+- **Where to start:** [What's interesting in here](#whats-interesting-in-here) below points at the parts worth reading first, and [the guide](docs/guide/README.md) is the long record of every trap this project fell into and how it got out.
 
 If something here helps you, I would love to hear about it.
 
@@ -74,7 +74,7 @@ I started Elusion with no coding experience, and I build it with Claude, Anthrop
 
 **Who does what.** I design the game, play it, and decide what goes in. Claude writes most of the code. Some things AI never touches: the art comes from artists I paid or bought from (Ahvassa, and Caio Carlos's Clockwork Raven pack), and I record every sound myself.
 
-**Saying what I want.** Before any work starts, written rules say what to build, how to work (plan first, small steps, nothing built until I approve), and how to work with me. `CLAUDE.md` is the full record of every decision and every trap the project fell into.
+**Saying what I want.** Before any work starts, written rules say what to build, how to work (plan first, small steps, nothing built until I approve), and how to work with me. `CLAUDE.md` holds those rules, and [the guide](docs/guide/README.md) is the full record of every decision and every trap the project fell into.
 
 **Checking what comes back.** Nothing ships on trust. More than 15,000 automated checks (7,247 on the server, 7,978 in the game) run on every push, and new tests are broken on purpose first to prove they catch the bug. I play the changes myself, compare pictures pixel by pixel when something should look the same, and attack my own server to find holes before players do.
 

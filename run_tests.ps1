@@ -30,7 +30,7 @@
 #
 # ASCII ONLY. Windows PowerShell 5.1 reads a BOM-less .ps1 as CP1252, where the
 # last byte of a UTF-8 em dash decodes to a right double quote and silently ends
-# whatever string it is sitting in. See CLAUDE.md.
+# whatever string it is sitting in. See docs/guide/traps-godot.md.
 
 [CmdletBinding()]
 param(

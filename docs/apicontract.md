@@ -814,7 +814,7 @@ the first.
 been in it longest; when it leaves, the next in line is named. A message is
 2 KB at most, except the leader's `w` (64 KB). What a `w` says - the snapshot,
 the events, the full world - is between the games: see the header of
-`src/world/monstersync.gd`, and CLAUDE.md, "Shared monsters". A follower
+`src/world/monstersync.gd`, and docs/guide/server.md, "Shared monsters". A follower
 takes a `w` as where the monsters are and what they do, never as how hard they
 hit: damage comes from its own copy of each monster, and the few numbers a `w`
 carries that could reach a player are capped by the follower.
