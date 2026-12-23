@@ -1,9 +1,22 @@
 # exportgamedata.gd — writes res://data/gamedata.json, the single source of
 # truth that BOTH the game and the Flask server read.
 #
-# HOW TO RUN IT: open this file in the Godot script editor and press
-# Ctrl+Shift+X (File > Run). It is an EditorScript, so it only ever runs from
-# the editor — it is never part of a build and never ships.
+# HOW TO RUN IT, from the game folder:
+#
+#     .\export_gamedata.ps1
+#
+# It works everything out from the game's own files, says what changed, writes
+# this project's data/gamedata.json and the API's copy, and writes nothing when
+# nothing changed. Neither file is ever edited by hand: the suite works the
+# whole thing out again and fails, naming the value, on anything else
+# (_test_gamedata_is_what_the_exporter_writes).
+#
+# IT USED TO BE AN EditorScript, run with Ctrl+Shift+X from the script editor
+# and from nowhere else. Nothing in it needed the editor. But a release made
+# without one open had no way to export, so its numbers were typed into the
+# JSON by hand, at least four times by 0.194.5. Since then it is a plain
+# script and the command is the only way. src/tools/ is left out of every
+# build, so it never ships.
 #
 # WHY THIS EXISTS
 # ---------------
@@ -33,16 +46,13 @@
 # ENEMIES USED TO BE READ BY INSTANTIATING THEIR SCENES. That never worked and
 # the per-enemy print below is what caught it: every enemy came out at 50 hp and
 # 20 xp, because their stats were assigned inside _ready() and instantiate()
-# does not run _ready(). Worse, the editor builds a PLACEHOLDER script instance
-# for a non-@tool script, so the values could not have been computed even if we
-# had wanted to call into them. That is why EnemyData exists — the rewards are
-# now .tres files, read exactly the same way items are.
+# does not run _ready(). That is why EnemyData exists — the rewards are now
+# .tres files, read exactly the same way items are.
 #
-# AFTER RUNNING IT: copy data/gamedata.json into the API repo (or point
-# ELUSION_GAMEDATA at this one). Commit both — it is a build artifact, but it
-# is the artifact the server's behaviour depends on, so it belongs in history.
-@tool
-extends EditorScript
+# AFTER RUNNING IT: commit both copies, this project's and the API's. It is a
+# build artifact, but it is the artifact the server's behaviour depends on, so
+# it belongs in history.
+extends RefCounted
 
 
 # =============================================================================
@@ -114,27 +124,10 @@ const EQUIP_SLOT_NAMES := [
 # server does not read them. A verdict found there has to reach _validate(),
 # which is the thing that decides whether to write.
 #
-# Second, and worse: push_error() and push_warning() render in the DEBUGGER
-# panel, while print() renders in OUTPUT. The export summary is printed, so a
-# clean-looking Output pane says nothing whatsoever about whether the checks
-# passed - the boss's decorative pet odds were flagged on the very first run
-# and went unread, because the warning was in a tab nobody had open. A check
-# that reports somewhere you are not looking is not a check. So the verdict is
-# printed alongside the summary, in the pane that is actually being read.
-#
-# AND THE COUNT IS NOT THE MESSAGE. The paragraph above was written after the
-# tally went unread, and it only moved the TALLY. The text stayed in the
-# Debugger, and the summary line ended "open Debugger > Errors to read them" -
-# which sent someone to a panel that, for a @tool script run from the editor,
-# is EMPTY. Godot fills Debugger > Errors from a running game session;
-# push_warning() out of an editor tool does not appear there. So the run
-# reported "8 warning(s)" and there was nowhere to read the eight.
-#
-# That is the same mistake one layer along, and worse than the original: the
-# first version pointed at nothing, this one pointed at nothing CONFIDENTLY.
-# The messages are now kept and printed with the summary. push_warning() stays
-# because it is correct when this runs with a debugger attached, but nothing
-# depends on anyone seeing it.
+# Second: a verdict has to be where the summary is being read. The boss's
+# decorative pet odds were flagged on the very first run and went unread, and
+# after that a tally was printed with nowhere to read what it counted. So the
+# messages are kept, and printed with the summary.
 var _errors: int = 0
 var _warnings: int = 0
 # Enemy scene -> enemy_id, filled by _annotate_placement() and read again by
@@ -199,7 +192,9 @@ func _print_verdicts() -> void:
 # ENTRY POINT
 # =============================================================================
 
-func _run() -> void:
+func build() -> Dictionary:
+	"""Everything in gamedata.json, worked out from the game's own files. Empty
+	when something is wrong with them - verdicts() says what. Writes nothing."""
 	# Constants first: _export_enemies() needs the pet-odds table out of them.
 	_errors = 0
 	_warnings = 0
@@ -228,15 +223,17 @@ func _run() -> void:
 
 	if items.is_empty():
 		_fail("found no items under %s — refusing to write an empty catalogue." % ITEMS_PATH)
-		return
+		return {}
 	if enemies.is_empty():
 		_fail("found no enemy profiles under %s — refusing to write an empty roster." % ENEMIES_PATH)
-		return
+		return {}
 	if classes.is_empty():
 		_fail("found no class curves under %s — refusing to write. The server would fall back to trusting the client's max_hp." % CLASSES_PATH)
-		return
+		return {}
+	if not _validate(constants, items, enemies, classes):
+		return {}
 
-	var payload: Dictionary = {
+	return {
 		"schema": SCHEMA_VERSION,
 		"generated_at": int(Time.get_unix_time_from_system()),
 		"constants": constants,
@@ -250,36 +247,165 @@ func _run() -> void:
 		"forge": forge,
 	}
 
-	if not _validate(constants, items, enemies, classes):
-		# Printed as well as pushed, for the same reason the verdict below is:
-		# an export that refuses to write and says so only in the Debugger looks
-		# from Output like an export that simply did not run.
+
+func verdicts() -> Array[String]:
+	"""What the last build() found wrong, or worth a look."""
+	return _verdicts
+
+
+func run(api_path: String = "") -> bool:
+	"""The export: works everything out, says what changed, and writes it here
+	and to `api_path` (the API's copy; "" leaves that alone). False when
+	anything stopped it - and then nothing is written."""
+	var payload: Dictionary = build()
+	if payload.is_empty():
 		print("exportgamedata: REFUSED TO WRITE — %d error(s), %d warning(s):" % [_errors, _warnings])
 		_print_verdicts()
 		print("exportgamedata: nothing written. Fix the errors above and run again.")
-		push_error("exportgamedata: validation failed — nothing written. Fix the errors above and run again.")
-		return
+		return false
 
-	var file := FileAccess.open(OUTPUT_PATH, FileAccess.WRITE)
+	_print_report(payload)
+	var text: String = FileAccess.get_file_as_string(OUTPUT_PATH)
+	var changed: Array[String] = differences(text, payload)
+	print("")
+	if changed.is_empty():
+		print("exportgamedata: nothing changed — %s is up to date, and was left alone." % OUTPUT_PATH)
+	else:
+		text = to_text(payload)
+		if not _write(OUTPUT_PATH, text):
+			return false
+		print("exportgamedata: wrote %s — %d change(s):" % [OUTPUT_PATH, changed.size()])
+		for line in changed.slice(0, CHANGES_SHOWN):
+			print("    " + line)
+		if changed.size() > CHANGES_SHOWN:
+			print("    ... and %d more (git diff has them all)" % (changed.size() - CHANGES_SHOWN))
+	if api_path == "":
+		return true
+	# THE API'S COPY IS THE SAME TEXT, the time it was made included: its
+	# test_catalogue.py reads that to tell a stale copy.
+	if FileAccess.get_file_as_string(api_path).strip_edges() == text.strip_edges():
+		print("exportgamedata: the API's copy is the same, and was left alone.")
+		return true
+	if not _write(api_path, text):
+		return false
+	print("exportgamedata: copied it to %s" % api_path)
+	return true
+
+
+func _write(path: String, text: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
-		_fail("could not open %s for writing (%d)" % [OUTPUT_PATH, FileAccess.get_open_error()])
-		return
-
-	# Sorted keys and an indent so the file diffs cleanly in git. Without
-	# this, a regenerated JSON looks like a total rewrite in every commit and
-	# nobody can see what actually changed.
-	file.store_string(JSON.stringify(payload, "\t", true))
+		print("exportgamedata: could not open %s for writing: %s" % [path, error_string(FileAccess.get_open_error())])
+		return false
+	file.store_string(text)
 	file.close()
+	return true
 
-	print("exportgamedata: wrote %s — %d items, %d enemies, %d classes" % [
-		OUTPUT_PATH, items.size(), enemies.size(), classes.size(),
-	])
+
+# =============================================================================
+# WHAT CHANGED
+# =============================================================================
+
+# How many changes a run lists before it says "and N more".
+const CHANGES_SHOWN := 40
+
+# What names a row, in the lists that hold rows: a change says which sword.
+const ROW_IDS := ["item_id", "enemy_id", "class_id", "shop_id"]
+
+
+static func to_text(payload: Dictionary) -> String:
+	"""gamedata.json as it is written: sorted keys and an indent, so it diffs
+	cleanly in git. Without them a new export looks like a total rewrite in
+	every commit and nobody can see what actually changed."""
+	return JSON.stringify(payload, "\t", true) + "\n"
+
+
+static func differences(text: String, payload: Dictionary) -> Array[String]:
+	"""How the file holding `text` differs from `payload`, a line a value:
+	"items / ironsword / value: 400 -> 420". When it was made is not a
+	difference. Empty means the file is, letter for letter, what an export of
+	`payload` would write."""
+	var out: Array[String] = []
+	var parsed: Variant = JSON.parse_string(text) if text.strip_edges() != "" else null
+	if not parsed is Dictionary:
+		out.append("there is no readable file")
+		return out
+	var made_then: Dictionary = payload.duplicate()
+	made_then["generated_at"] = int((parsed as Dictionary).get("generated_at", 0))
+	if text.replace("\r", "").strip_edges() == to_text(made_then).strip_edges():
+		return out
+	_compare("", parsed, JSON.parse_string(to_text(made_then)), out)
+	if out.is_empty():
+		# The server's JSON does tell 8 from 8.0, and a list's order is data.
+		out.append("the same values, written differently (a key's place, or 8 for 8.0)")
+	return out
+
+
+static func _compare(at: String, old: Variant, new: Variant, out: Array[String]) -> void:
+	if old is Dictionary and new is Dictionary:
+		for key in new:
+			var here: String = str(key) if at == "" else "%s / %s" % [at, key]
+			if not (old as Dictionary).has(key):
+				out.append("%s: new, %s" % [here, _short(new[key])])
+			else:
+				_compare(here, old[key], new[key], out)
+		for key in old:
+			if not (new as Dictionary).has(key):
+				out.append("%s: gone (was %s)" % [str(key) if at == "" else "%s / %s" % [at, key], _short(old[key])])
+		return
+	if old is Array and new is Array:
+		var old_rows: Dictionary = _rows_by_id(old)
+		var new_rows: Dictionary = _rows_by_id(new)
+		if not old_rows.is_empty() and not new_rows.is_empty():
+			_compare(at, old_rows, new_rows, out)
+			if out.is_empty() and old_rows.keys() != new_rows.keys():
+				out.append("%s: the same rows in another order" % at)
+			return
+		if (old as Array).size() == (new as Array).size():
+			for i in (new as Array).size():
+				_compare("%s / %d" % [at, i], old[i], new[i], out)
+			return
+	if old != new:
+		out.append("%s: %s -> %s" % [at, _short(old), _short(new)])
+
+
+static func _rows_by_id(list: Array) -> Dictionary:
+	"""`list`'s rows by what names each (ROW_IDS); {} when they have no name."""
+	var by_id: Dictionary = {}
+	for row in list:
+		if not row is Dictionary:
+			return {}
+		var id: String = ""
+		for key in ROW_IDS:
+			if (row as Dictionary).has(key):
+				id = str(row[key])
+				break
+		if id == "" or by_id.has(id):
+			return {}
+		by_id[id] = row
+	return by_id
+
+
+static func _short(value: Variant) -> String:
+	# Read back from JSON, every number is a float: 400, not 400.0.
+	var said: String = str(int(value)) if value is float and value == floorf(value) else JSON.stringify(value)
+	return said if said.length() <= 80 else said.left(77) + "..."
+
+
+# =============================================================================
+# THE REPORT
+# =============================================================================
+
+func _print_report(payload: Dictionary) -> void:
+	var items: Array = payload["items"]
+	var enemies: Array = payload["enemies"]
+	var classes: Array = payload["classes"]
+	print("exportgamedata: %d items, %d enemies, %d classes" % [items.size(), enemies.size(), classes.size()])
 
 	# Printed so the numbers can be eyeballed against the scenes before any of
-	# this reaches the server. A placeholder instance reads properties fine and
-	# fails only on method calls, but "fine" is worth one glance: an enemy
-	# showing 0 xp and 0.0 drop chance means the read did not resolve and the
-	# server would silently grant nothing for that kill.
+	# this reaches the server: an enemy showing 0 xp and 0.0 drop chance means
+	# the read did not resolve and the server would silently grant nothing for
+	# that kill.
 	for cls in classes:
 		print("    %-10s hp %d/+%-2d   mana %d/+%-2d   stam %d/+%d" % [
 			cls["class_id"], cls["hp_base"], cls["hp_per_lvl"],
@@ -318,18 +444,13 @@ func _run() -> void:
 			mythic_label, pet_odds_label, pet_label,
 		])
 
-	# Last, and after the write, because it is a headcount rather than a verdict
-	# — it reports on data that just passed. Printing it from inside _validate()
-	# put it above the "wrote ..." line, which read like a complaint about the
-	# export instead of a note about the catalogue.
+	# A headcount rather than a verdict: it reports on data that just passed.
 	_report_reachability(items, enemies)
 	_report_unplaced_enemies()
 	_report_iconless()
 
-	# THE VERDICT, IN THE PANE YOU ARE READING. Errors cannot be non-zero here —
-	# _validate() would have returned before the write — so this line is really
-	# about the warnings, which are the ones that do not stop anything and are
-	# therefore the ones that get missed.
+	# Errors cannot be non-zero here - build() would have come back empty - so
+	# this is about the warnings, which stop nothing and so get missed.
 	if _warnings == 0:
 		print("    validation: clean.")
 	else:
@@ -1637,8 +1758,7 @@ func _buff_kind_name(kind_index: int) -> String:
 	# export rather than reaching the server as a name it cannot match.
 	#
 	# Read off the script, not the GameConstants autoload, like every constant
-	# in _export_constants(): this runs from the editor, where a non-tool
-	# autoload is not there to ask.
+	# in _export_constants().
 	var names: Array = _game_constant("BUFF_KINDS", [])
 	if kind_index < 0 or kind_index >= names.size():
 		_fail("ItemData.BuffKind value %d has no name in GameConstants.BUFF_KINDS - update that list." % kind_index)
@@ -1688,8 +1808,8 @@ func _equip_slot_name(slot_index: int) -> String:
 # =============================================================================
 
 func _export_enemies(constants: Dictionary) -> Array:
-	# Reads data/enemies/*.tres — no scene instantiation, no _ready(), no
-	# placeholder script instances. Structurally identical to _export_items()
+	# Reads data/enemies/*.tres — no scene instantiation, no _ready().
+	# Structurally identical to _export_items()
 	# above, which is the point: an enemy's rewards are data now, in the same
 	# sense an item's tier always was.
 	var out: Array = []
@@ -1992,9 +2112,8 @@ func _collect_spawns(root: Node, node: Node, spawns: Array, respawn: Dictionary)
 					_splitter_scene_to_enemy.get(child.scene_file_path, ""))),
 				"x": snappedf(at.x, 0.1),
 				"y": snappedf(at.y, 0.1),
-				# Through BaseEnemy.authored_leash(), not child.get(): this runs
-				# in the editor, on placeholders that never ran _init(), and a
-				# bush mage's 1,500 is set there (0.69.2).
+				# Through BaseEnemy.authored_leash(), not child.get() (0.69.2):
+				# the placement's own leash, or else its class's.
 				"leash": BaseEnemy.authored_leash(child),
 				"gated": bool(child.get("gated")) if "gated" in child else false,
 			})
@@ -2400,8 +2519,7 @@ func _export_classes() -> Array:
 func _resolve_pet_odds(override: int, max_loot_tier: int, constants: Dictionary) -> int:
 	# MIRRORS BaseEnemy.get_pet_odds(). If you change the rule there, change it
 	# here — this is the one piece of logic in this file that is restated rather
-	# than read, and it is restated only because a placeholder instance cannot
-	# be asked to run the real thing (see _export_enemies above).
+	# than read: the rows come from the .tres files, with no enemy to ask.
 	#
 	# The tier TABLE is still the real one, read out of BaseEnemy's constants a
 	# few lines up, so only the two-line branch is duplicated and the numbers
@@ -2576,7 +2694,7 @@ func _game_constant(key: String, fallback: Variant) -> Variant:
 
 func _find_files(root: String, extension: String) -> Array:
 	# Recursive directory walk. Exported .pck builds do not ship .tres source
-	# files, which is another reason this is editor-only.
+	# files, so this only ever works on the project itself.
 	var found: Array = []
 	var dir := DirAccess.open(root)
 	if dir == null:

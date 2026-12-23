@@ -31,7 +31,7 @@
 # a test may call only a test in its own part or an earlier one. One file of
 # 2 MB was costly to copy and to edit; a run of a few tests now only edits
 # _run_all() here. _is_suite_script() is how a scan leaves the suite out.
-extends "res://src/tools/testrunner_14.gd"
+extends "res://src/tools/testrunner_15.gd"
 
 
 func _ready() -> void:
@@ -379,6 +379,7 @@ func _run_all() -> void:
 	_test_the_ward_ring_at_each_class_feet()
 	await _test_batches_warm_every_size()
 	_test_a_knock_out_mid_volley()
+	_test_gamedata_is_what_the_exporter_writes()
 	await _test_measure_every_area()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()

@@ -1115,6 +1115,8 @@ const ASCII_HELPER_SCRIPTS := [
 	"res://run_tests.ps1",
 	"res://split_art.ps1",
 	"res://atlasaudit.ps1",
+	"res://export_gamedata.ps1",
+	"res://tools/find_godot.ps1",
 ]
 
 

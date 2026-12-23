@@ -112,10 +112,11 @@ and running a few tests meant editing that file.
 `GameConstants` and `baseenemy.gd`'s drop constants are the source of truth;
 `data/gamedata.json` is the copy Flask reads — and Flask is what actually rolls
 the loot, so a pet rate edited without re-running the exporter means the server
-pays out the old odds on a 1-in-1296 event nobody could notice by playing. Edit one, forget to re-run `src/tools/exportgamedata.gd`, and the two
+pays out the old odds on a 1-in-1296 event nobody could notice by playing. Edit one, forget to run `.\export_gamedata.ps1`, and the two
 sides quietly disagree about your max HP or the price of a revive — the suite
-exists to make that loud. Add a check here whenever you add a number both sides
-need.
+exists to make that loud: `_test_gamedata_is_what_the_exporter_writes()` works
+the whole file out again and names every value that differs. Add a check here
+whenever you add a number both sides need.
 
 **It covers one thing that needs the scene tree**, and only one:
 `PetController.despawn_all()`, which needs a tree and nothing else. The suite
@@ -273,8 +274,10 @@ missing property. `node.get("hp", 100)` is a parse error, not a fallback.
 For a script without `@tool`, the Godot editor builds a
 `PlaceholderScriptInstance`. Exported properties hold their real values, but
 **method calls fail** with "Attempt to call a method on a placeholder
-instance." Editor tooling (`src/tools/exportgamedata.gd`) must read exported
-values directly and never call methods on the scenes it inspects.
+instance." Editor tooling (an `EditorScript`, like `src/tools/chunkfloor.gd`)
+must read exported values directly and never call methods on the scenes it
+inspects. The exporter was one until 0.194.5 and is not now - see "The game
+data has one way out".
 
 ### to_save_array() is fixed-length, and an empty one is normal
 
@@ -16197,6 +16200,35 @@ this one.
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
 
+### The game data has one way out: `.\export_gamedata.ps1` (after 0.194.5)
+
+The owner asked for a read-only audit of the layered workarounds in the repo,
+and picked this one first. The server pays loot, XP and prices out of
+`data/gamedata.json`, and the exporter that writes it was an `EditorScript`:
+it ran from an open Godot editor and nowhere else. So a release made without
+one typed its numbers into the JSON by hand (0.118.0, 0.181.0, 0.185.0, 0.186.0
+at least), and checks were added beside each to catch the typing.
+
+- **The cause was one line.** Nothing in the exporter used the editor.
+  `exportgamedata.gd` is a plain script now: `build()` works everything out and
+  writes nothing, `run()` says what changed and writes. The first run matched
+  the hand-edited file letter for letter but for its time.
+- **One command**, from the game folder: `.\export_gamedata.ps1`. It writes the
+  game's file and the API's copy (`-ApiRepo` for another folder), lists each
+  change ("items / ironsword / value: 400 -> 420"), writes nothing when nothing
+  changed, and refuses, exit 1, when the validation finds an error. A few
+  seconds; Godot open or closed; no art pack needed. Ctrl+Shift+X in the
+  editor no longer does it, on purpose: two ways is how the last one began.
+- **One check for the whole file**: `_test_gamedata_is_what_the_exporter_writes()`
+  (testrunner_15) builds it again and compares every value, so a hand edit, or
+  an export forgotten, fails by name - on GitHub too. The older checks of
+  parts of the file stay for now.
+- **`tools\find_godot.ps1`** finds the engine for it. `run_tests.ps1`,
+  `atlasaudit.ps1` and `deploy_web.ps1` still carry their own copies of that
+  search.
+- Nothing a player sees changed, so no version: only comments moved in
+  `baseenemy.gd` and `bushmage.gd`.
+
 ### An item without its picture is still an item (0.194.5)
 
 GitHub's run had been red on every push since 0.191.0. The owner, of a patch
@@ -18658,7 +18690,8 @@ stops meaning anything and the real warnings get scrolled past.
 `data/gamedata.json`, which the Flask service reads — that is what lets the
 server know your class's HP curve without a second copy of it.
 
-If you change a `.tres`, re-run the exporter or the server keeps the old values.
+If you change a `.tres`, run `.\export_gamedata.ps1` or the server keeps the
+old values. Never edit `gamedata.json` by hand, here or in the API.
 
 **The client asks, it does not tell.** Anything the player benefits from lying
 about goes through an endpoint. Taking an item out of a loot bag is a request;
@@ -18715,7 +18748,8 @@ src/shared/         pure helpers used across characters, enemies and pets —
                     is the ONLY place unix seconds become a wall clock
 src/tools/          the gamedata exporter, the test runner and the atlas
                     audit — none of them ship
-scene/tests/        tests.tscn, the headless entry point for the test runner
+scene/tests/        tests.tscn, the headless entry point for the test runner;
+                    exportgamedata.tscn, the exporter's (export_gamedata.ps1)
 data/items/         ItemData      data/enemies/  EnemyData
 data/classes/       ClassData     data/gamedata.json  the exported contract
 docs/apicontract.md   what the client and server promise each other

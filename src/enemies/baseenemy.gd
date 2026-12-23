@@ -281,8 +281,7 @@ const PET_ODDS_FALLBACK := 1296
 
 # A CLASS THAT CHASES FURTHER says so here, as `const CHASE_LEASH`, and sets
 # it in _init() (bushmage.gd) - so a placement can still choose its own.
-# authored_leash() reads it for the exporter, which the editor runs on
-# placeholders that never ran _init().
+# authored_leash() reads it for the exporter (exportgamedata.gd).
 
 # NOTICE, CHASE, LET GO (0.30.0). Until 0.30.0 one number did both jobs: a
 # monster chased anyone inside leash_range, so it noticed you from as far as it
@@ -2514,11 +2513,11 @@ static var _readout_font_cache: FontVariation = null
 
 
 static func authored_leash(node: Node) -> float:
-	"""The leash a placed monster runs with, asked of a node that may be the
-	editor's PLACEHOLDER (exportgamedata.gd, 0.69.2). The editor never runs a
-	non-tool script's _init(), so a bush mage placed without a leash of its own
-	read the base 400 there and its true 1,500 in a running game: the server's
-	copy of the Big Field's field mages depended on where the export was run.
+	"""The leash a placed monster runs with, for the exporter
+	(exportgamedata.gd, 0.69.2). It is asked this way, not off the node alone,
+	because the editor never runs a non-tool script's _init(): exported from
+	there, as it was until 0.194.5, a bush mage placed without a leash of its
+	own read the base 400 and not its true 1,500.
 	The placement's own number when it set one; otherwise the class's
 	CHASE_LEASH when it has one; otherwise what the node says."""
 	var value: float = float(node.get("leash_range")) if "leash_range" in node else 400.0

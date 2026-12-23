@@ -116,8 +116,8 @@ func _init() -> void:
 	# every placement - the Big Field's mages, set to 250 so one field does not
 	# pull the next, chased from 1,500 like any other. bushmage.tscn carries no
 	# leash_range for the same reason: a stored value would replace this one.
-	# The number is CHASE_LEASH so the exporter can read it in the editor,
-	# where this never runs (BaseEnemy.authored_leash(), 0.69.2).
+	# The number is CHASE_LEASH so the exporter can read it without a running
+	# mage (BaseEnemy.authored_leash(), 0.69.2).
 	leash_range = CHASE_LEASH
 
 
