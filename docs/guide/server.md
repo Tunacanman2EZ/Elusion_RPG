@@ -509,6 +509,28 @@ during the wait; every older kill test keeps its player alive.
 Found by reading, not by play: the owner's own local AI, asked for proof of every
 line it reported.
 
+### Gear changed just before a portal, and whose answer it is (0.194.7)
+
+The same trap as 0.194.6 in the other place that outlives an area. CharacterData
+is an autoload, so `equip_item()` and `unequip_slot()` carry on after a portal
+has freed the player, and handed the freed player to `_apply_equip_result()`.
+The server had moved the item; the next area drew the old gear and the old bag.
+`_player_now(asked_for, slot)` answers it once the wait is over: the player who
+asked, or the one the next area made of the same character, or null. Its
+`asked_for` has no type on purpose.
+
+**The slot is half of it.** Falling back to "the player in the world" is right
+after a portal and wrong after character select: 0.194.6 would have shown a
+kill's XP on a different character picked during the wait. `report_kill()` and
+`report_endless_kill()` check the slot now too.
+
+**Windows are not in this.** The shop, bank and trade windows are children of the
+HUD, which is in the area with the player and goes with it: their guard on
+`self` returns first. Only an autoload needs this. A search found eight places
+that wait and then pass a player on, and the owner's local AI read all eight:
+two were real.
+`_test_gear_changed_just_before_a_portal()`.
+
 ## Traps on the server side
 
 ### Two requests sent together used to read the same old number

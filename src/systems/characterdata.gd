@@ -1521,6 +1521,34 @@ func _capture_inventory(player: Node) -> Array:
 #
 # The gear-loss bug it caused is written up at _sanitize_character_slot().
 
+# How an equip or an unequip is asked for: Api.post, or the suite's stand-in.
+var equip_request: Callable = Callable()
+
+
+func _ask_equip(path: String, body: Dictionary) -> Dictionary:
+	if equip_request.is_valid():
+		return await equip_request.call(path, body)
+	return await Api.post(path, body)
+
+
+func _player_now(asked_for: Variant, slot: int) -> Node:
+	"""Who an answer belongs to once the wait for it is over: the player who
+	asked, or the one the next area made of the same character, or null.
+
+	NO TYPE ON asked_for, ON PURPOSE. A portal frees the player during the wait
+	and this autoload carries on; a freed object handed to a typed parameter
+	stops the caller on that line (combat.gd, report_kill()). THE SLOT, because
+	a different character may have been picked since, and this is not theirs."""
+	if slot != active_character_index:
+		return null
+	if is_instance_valid(asked_for):
+		return asked_for
+	for candidate in get_tree().get_nodes_in_group("player"):
+		if is_instance_valid(candidate) and not candidate.is_queued_for_deletion():
+			return candidate
+	return null
+
+
 func equip_item(player: Node, item_id: String, position: int = -1) -> bool:
 	# THE SERVER MOVES THE ITEM. Equipping used to be one assignment on the
 	# player - `equipped[slot] = item_id` - because a slot POINTED at a bag
@@ -1549,12 +1577,13 @@ func equip_item(player: Node, item_id: String, position: int = -1) -> bool:
 	}
 	if position >= 0:
 		body["position"] = position
-	var res: Dictionary = await Api.post("/api/character/equip", body)
+	var res: Dictionary = await _ask_equip("/api/character/equip", body)
+	var wearer: Node = _player_now(player, int(body["slot"]))
 	if not res.get("ok", false):
-		_notify_equip_refusal(player, res)
+		_notify_equip_refusal(wearer, res)
 		return false
 
-	_apply_equip_result(player, res.get("data", {}))
+	_apply_equip_result(wearer, res.get("data", {}))
 	return true
 
 
@@ -1566,16 +1595,18 @@ func unequip_slot(player: Node, slot_name: String) -> String:
 	if player == null:
 		return ""
 
-	var res: Dictionary = await Api.post("/api/character/unequip", {
-		"slot": active_character_index,
+	var slot: int = active_character_index
+	var res: Dictionary = await _ask_equip("/api/character/unequip", {
+		"slot": slot,
 		"equip_slot": slot_name,
 	})
+	var wearer: Node = _player_now(player, slot)
 	if not res.get("ok", false):
-		_notify_equip_refusal(player, res)
+		_notify_equip_refusal(wearer, res)
 		return ""
 
 	var data: Dictionary = res.get("data", {}) if res.get("data", {}) is Dictionary else {}
-	_apply_equip_result(player, data)
+	_apply_equip_result(wearer, data)
 	return str(data.get("unequipped", ""))
 
 
@@ -1587,6 +1618,9 @@ func _apply_equip_result(player: Node, data: Dictionary) -> void:
 	# endpoints and being reconciled against each other before both had landed;
 	# a response that carries one without the other would rebuild that.
 	if not (data is Dictionary) or data.is_empty():
+		return
+	# Nobody to draw it on (_player_now()). The server has it either way.
+	if player == null:
 		return
 
 	if "equipment" in data and data["equipment"] is Dictionary:

@@ -184,6 +184,12 @@ func report_kill(enemy_id: String, at_position: Vector2, killer: Node) -> void:
 	# BEFORE _reward_target(), NOT INSIDE IT: from 19 September to 0.194.5 the raw
 	# killer was handed over here, and a kill answered after a portal lost its
 	# XP on the bar and its loot bag (_test_a_kill_answered_after_a_portal).
+	#
+	# AND THE SAME CHARACTER (0.194.7): _reward_target() falls back to whoever is
+	# in the world now, and somebody who went back and picked another character
+	# would have been shown this one's reward.
+	if CharacterData.active_character_index != slot:
+		return
 	var target: Node = _reward_target(killer if is_instance_valid(killer) else null)
 
 	if _receipt_pending(res):
@@ -273,6 +279,8 @@ func report_endless_kill(enemy_id: String, killer: Node, game: String = "endless
 		waited_ms += pause_ms
 		res = await kill_post.call("/api/minigames/kill", body.duplicate(), KILL_TIMEOUT)
 	# The player may be gone by now, as in report_kill().
+	if CharacterData.active_character_index != int(body["slot"]):
+		return
 	var target: Node = _reward_target(killer if is_instance_valid(killer) else null)
 	if _receipt_pending(res):
 		if Time.get_ticks_msec() - _chest_unseen_said_at >= CHEST_UNSEEN_SAY_MSEC:

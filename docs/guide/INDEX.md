@@ -96,6 +96,7 @@
 - Other players: their aim ring and their health (0.41.0)
 - A kill waits for the server's receipt (0.57.0)
 - A kill answered after a portal still pays (0.194.6)
+- Gear changed just before a portal, and whose answer it is (0.194.7)
 - Traps on the server side
 - Two requests sent together used to read the same old number
 - CREATE TABLE IF NOT EXISTS does nothing to an existing table

@@ -1,6 +1,6 @@
 # testrunner_15.gd - part 15 of the suite (testrunner.gd says how it is
 # split; part 14 passed 280 KB): _test_gamedata_is_what_the_exporter_writes and
-# _test_a_kill_answered_after_a_portal.
+# _test_a_kill_answered_after_a_portal and _test_gear_changed_just_before_a_portal.
 extends "res://src/tools/testrunner_14.gd"
 
 
@@ -118,8 +118,86 @@ func _test_a_kill_answered_after_a_portal() -> void:
 	check("  and a pet won in a minigame is still said after leaving it",
 		(players[0].get("notices") as Array).size() == 1, players[0].get("notices"))
 
+
+	# ANOTHER CHARACTER PICKED DURING THE WAIT (0.194.7) is not paid for it.
+	var kept_slot: int = CharacterData.active_character_index
+	Combat.kill_post = func(_path: String, _body: Dictionary, _timeout: float) -> Dictionary:
+		await get_tree().process_frame
+		(players[0] as Node).free()
+		CharacterData.active_character_index = kept_slot + 1
+		players[0] = stand_in.call()
+		return answer[0]
+	answer[0] = {"ok": true, "status": 200, "data": {"enemy_id": "bushmage", "xp_gained": 7, "contents": []}}
+	Api.reachability_known = true
+	Api.server_online = true
+	Combat.report_kill.call("bushmage", Vector2.ZERO, players[0])
+	await get_tree().create_timer(0.2).timeout
+	check("  but a different character picked during the wait is not shown it",
+		int(players[0].get("xp")) == 0, players[0].get("xp"))
+	CharacterData.active_character_index = kept_slot
+
 	Combat.kill_post = kept_post
 	Api.token = kept_token
 	Api.reachability_known = kept_known
 	Api.server_online = kept_online
+	(players[0] as Node).queue_free()
+
+
+# =============================================================================
+# GEAR CHANGED JUST BEFORE A PORTAL
+# =============================================================================
+# CharacterData is an autoload: it outlives the area, so an equip answered after
+# a portal carried on with the freed player and stopped there (until 0.194.7).
+# The server had moved the item; the next area drew the old gear and the old bag.
+func _test_gear_changed_just_before_a_portal() -> void:
+	section("GEAR CHANGED JUST BEFORE A PORTAL - the answer reaches the player who is here now")
+	var stand_script := GDScript.new()
+	stand_script.source_code = "extends Node2D\nvar equipped: Dictionary = {\"weapon\": \"old\"}\nvar notices: Array = []\n" \
+		+ "func show_notice(message: String) -> void:\n\tnotices.append(message)\n"
+	stand_script.reload()
+	var stand_in := func() -> Node2D:
+		var made := Node2D.new()
+		made.set_script(stand_script)
+		made.add_to_group("player")
+		add_child(made)
+		return made
+	var kept_request: Callable = CharacterData.equip_request
+	var kept_slot: int = CharacterData.active_character_index
+	var players: Array = [stand_in.call()]
+	var answer: Array = [{}]
+	var picked: Array = [kept_slot]
+	CharacterData.equip_request = func(_path: String, _body: Dictionary) -> Dictionary:
+		await get_tree().process_frame
+		(players[0] as Node).free()
+		CharacterData.active_character_index = picked[0]
+		players[0] = stand_in.call()
+		await get_tree().process_frame
+		return answer[0]
+
+	# CALLED, NOT AWAITED, as in the kill's test above.
+	answer[0] = {"ok": true, "status": 200, "data": {"equipment": {"weapon": "ironsword"}, "inventory": []}}
+	CharacterData.equip_item.call(players[0], "ironsword")
+	await get_tree().create_timer(0.2).timeout
+	check("an equip shows on the new area's player",
+		str(players[0].get("equipped").get("weapon", "")) == "ironsword", players[0].get("equipped"))
+
+	answer[0] = {"ok": true, "status": 200, "data": {"equipment": {}, "inventory": [], "unequipped": "old"}}
+	CharacterData.unequip_slot.call(players[0], "weapon")
+	await get_tree().create_timer(0.2).timeout
+	check("  so does taking a piece off", (players[0].get("equipped") as Dictionary).is_empty(), players[0].get("equipped"))
+
+	answer[0] = {"ok": false, "status": 409, "error_message": "No room in your bag."}
+	CharacterData.unequip_slot.call(players[0], "weapon")
+	await get_tree().create_timer(0.2).timeout
+	check("  and a refusal is still said", players[0].get("notices") == ["No room in your bag."], players[0].get("notices"))
+
+	picked[0] = kept_slot + 1
+	answer[0] = {"ok": true, "status": 200, "data": {"equipment": {"weapon": "ironsword"}, "inventory": []}}
+	CharacterData.equip_item.call(players[0], "ironsword")
+	await get_tree().create_timer(0.2).timeout
+	check("  but a different character picked during the wait keeps their own gear",
+		str(players[0].get("equipped").get("weapon", "")) == "old", players[0].get("equipped"))
+
+	CharacterData.equip_request = kept_request
+	CharacterData.active_character_index = kept_slot
 	(players[0] as Node).queue_free()
