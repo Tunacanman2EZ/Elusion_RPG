@@ -116,8 +116,9 @@ Line numbers move after an edit, so look them up again before quoting them.
 - Every delivered game change raises the version: PATCH for a fix, MINOR for a
   feature. Change `DISPLAY_VERSION` in `src/systems/api.gd` and
   `export_presets.cfg` together, with Godot closed. Docs alone don't raise it.
-- Each release adds a section, `### What changed (0.x.y)`, to the right file in
-  `docs/guide/`. Not to this file.
+- Each release adds a section to the right file in `docs/guide/`, headed by its
+  subject and version: `### The town's big tree, black behind its crown
+  (0.194.1)`. Not to this file.
 
 ## 9. Never
 

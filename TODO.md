@@ -7,7 +7,8 @@ engineering worth doing **someday** if the project grows.
 
 ## ✅ To show the school — do these next
 
-- [ ] **Commit & push your recent changes** so they're actually live on GitHub.
+- [x] **Commit & push your recent changes** so they're actually live on GitHub.
+      Done: `docs/boss.gif` and the rest of this batch are in the repository.
       The must-have is **`docs/boss.gif`** — both the game README *and* the profile
       README point at it, so it shows as a broken image in two places until it's
       pushed. Also in this batch: the `settings.gd` warning fix, the README art

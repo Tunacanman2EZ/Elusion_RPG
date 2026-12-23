@@ -10,9 +10,12 @@ Search this file for a heading; do not read it whole.
 ```
 src/characters/     player.gd, playerstats.gd, and warrior/mage/tank/healer;
                     remoteplayer.gd draws another player
-src/enemies/        BaseEnemy and its six subclasses
+src/enemies/        BaseEnemy and the enemies built on it, the bosses, and
+                    their arenas
 src/pets/           the companion system
 src/projectiles/    arrows, acid, vines, slash waves, ground hazards
+src/prototype/      a preview of boss bullet patterns, not wired into the
+                    game; bullethellpreview.tscn runs it
 src/systems/        the autoloads — api, audio, characterdata, combat,
                     gameconstants, gamestate, itemregistry, presence,
                     scenetransition —
