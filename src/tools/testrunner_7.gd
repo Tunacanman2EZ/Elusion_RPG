@@ -558,8 +558,7 @@ func _test_rare_loot_reads_as_rare() -> void:
 		seen_colours[GameConstants.rarity_colour(t).to_html()] = t
 	check("the six rarities are six different colours", seen_colours.size() == 6, seen_colours)
 
-	# Items the suite can build without the art pack: the ones a clone has
-	# are pets, and the point here is the TIER, not the art.
+	# Items of the suite's own: the point here is the TIER.
 	var legendary := _rarity_test_item("raritytest_legendary", 5)
 	var epic := _rarity_test_item("raritytest_epic", 4)
 	var common := _rarity_test_item("raritytest_common", 1)
@@ -1190,7 +1189,7 @@ func _test_better_loot_carries_more() -> void:
 				losers.append("%s %s vs %s %s" % [sid, s.get(pair[1]), mat + "amulet", plain.get(pair[1])])
 	check("each bonus family beats the plain amulet of its tier at its own stat", losers.is_empty(), losers)
 
-	# ---- worn, with the real items (needs the art pack to load them) --------
+	# ---- worn, with the real items ----------------------------------------
 	var body: Node = (load("res://scene/characters/warrior.tscn") as PackedScene).instantiate()
 	body._set_stat_curve()
 	body.equipped = {}
@@ -1200,9 +1199,9 @@ func _test_better_loot_carries_more() -> void:
 		"boots": "emberboots", "shield": "embershield", "ring": "emberring",
 		"amulet": "emberamulet", "weapon": "embersword"}
 	body._recompute_max_stats()
-	check_needs_pack("a level 22 warrior in full ember is +150 health (100 plate, 20 ring, 30 amulet)",
+	check("a level 22 warrior in full ember is +150 health (100 plate, 20 ring, 30 amulet)",
 		body.max_hp == bare + 150, [body.max_hp, bare])
-	check_needs_pack("and hits 15% harder (8 sword, 3 ring, 4 amulet)",
+	check("and hits 15% harder (8 sword, 3 ring, 4 amulet)",
 		body.equipped_bonus("bonus_damage_percent") == 15, body.equipped_bonus("bonus_damage_percent"))
 	body.free()
 

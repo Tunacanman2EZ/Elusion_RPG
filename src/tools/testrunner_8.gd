@@ -384,8 +384,7 @@ func _test_the_mythic_weapons() -> void:
 		check("%s is in the catalogue" % id, item != null)
 		if item == null:
 			continue
-		# Ember read from the export, not the registry: ember's icons are in
-		# the private pack, and a clone without it does not load those items.
+		# Ember as the server has it, from the export.
 		var ember: Dictionary = exported.get(want["ember"], {})
 		# WORN FROM LEVEL 1 since 0.69.0 (it was 22): the general store gives
 		# each class its own - see _test_the_shop_gives_the_mythics_away().
@@ -1435,9 +1434,7 @@ func _test_the_item_menu() -> void:
 	await menu.spawn("doubleaxe")
 	check("with \"put gear on\" off, it only goes in the bag",
 		equipped.size() == 1 and menu.status.text == "Added 1 × Double Axe to your bag.", menu.status.text)
-	# A potion of the suite's own, registered for the moment: the real ones'
-	# pictures are in the private art pack, and a clone without it does not
-	# load them.
+	# A potion of the suite's own, registered for the moment.
 	var potion: ItemData = _menu_item("menutest_potion", T.CONSUMABLE, S.NONE, 99)
 	ItemRegistry._items[potion.item_id] = potion
 	menu.wear_toggle.button_pressed = true
@@ -3384,8 +3381,6 @@ func _test_a_trade_is_made_from_the_bag() -> void:
 	check("the trade window and its card load", TradePanel != null and Prompt != null and packed != null)
 	if TradePanel == null or Prompt == null or packed == null:
 		return
-	# A clone without the art pack has none of these (PACK_STAND_INS).
-	var stand_ins: Array = _stand_ins_for(["tinyhealthpotion", "ironsword"])
 
 	# ---- beside the bag ----
 	var screen := Vector2(1280, 720)
@@ -3508,7 +3503,6 @@ func _test_a_trade_is_made_from_the_bag() -> void:
 		_func_body(hud_src, "func _ready(").contains("TradePrompt.attach(self)")
 		and _func_body(_code_src("res://src/ui/trade/tradeprompt.gd"), "func _on_see(").contains("toggle_trade"))
 	hud.free()
-	_drop_stand_ins(stand_ins)
 	await get_tree().process_frame
 	print("  a trade is made from the bag")
 
@@ -4805,8 +4799,6 @@ func _test_endless_chest() -> void:
 	check("the chest loads", Chest != null and Chest.can_instantiate())
 	if Chest == null or Run == null or Card == null:
 		return
-	# A clone without the art pack has none of these (PACK_STAND_INS).
-	var stand_ins: Array = _stand_ins_for(["coppercoin", "ironsword"])
 
 	# ---- the schedule the server holds a kill to ----
 	var enemy_id_of := func(scene_name: String) -> String:
@@ -5049,6 +5041,5 @@ func _test_endless_chest() -> void:
 	for node in [place, card_host, bag, stand_hud, chest, player]:
 		if is_instance_valid(node):
 			node.queue_free()
-	_drop_stand_ins(stand_ins)
 	await get_tree().process_frame
 	print("  the chest: the schedule, a run's kill, the window, Leave and the corridor")

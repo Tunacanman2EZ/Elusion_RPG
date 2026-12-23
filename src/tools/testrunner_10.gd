@@ -327,13 +327,11 @@ func _test_a_quicker_pace() -> void:
 		and poll.contains("or left_edge or held_on) and effects_let_attack()"))
 	# Coins walked over.
 	const Bag := preload("res://src/world/lootbag.gd")
-	var stood_in: Array = _stand_ins_for(["coppercoin", "ironsword"])
 	check("a bag of coins and nothing else is taken by walking over it; gear, a pet or nothing is not",
 		Bag.only_coins([{"item_id": "coppercoin", "count": 5}, {}], false)
 		and not Bag.only_coins([{"item_id": "coppercoin", "count": 5}, {"item_id": "ironsword"}], false)
 		and not Bag.only_coins([{"item_id": "coppercoin", "count": 5}], true)
 		and not Bag.only_coins([{}, {}], false))
-	_drop_stand_ins(stood_in)
 	var bag_src: String = _code_src("res://src/world/lootbag.gd")
 	var bag_process: String = _func_body(bag_src, "func _process(")
 	var walk_over: String = _func_body(bag_src, "func _take_coins_walked_over(")

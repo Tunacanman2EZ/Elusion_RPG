@@ -1399,9 +1399,7 @@ func _test_gifts_are_counted() -> void:
 	section("THE GIFTS LEDGER - what a gift came to, and what I've given")
 	var pile: ItemData = ItemRegistry.get_item("goldpile")
 	var sword: ItemData = ItemRegistry.get_item("ironsword")
-	# Both icons are in the private art pack, so a clone has neither item and
-	# this section is a skip there, not a failure.
-	check_needs_pack("the catalogue has the Pile of Gold and the Iron Sword to say it with",
+	check("the catalogue has the Pile of Gold and the Iron Sword to say it with",
 		pile != null and sword != null and pile.display_name == "Pile of Gold")
 	if pile == null or sword == null:
 		return
@@ -1622,10 +1620,7 @@ func _test_economy_rules_on_the_client() -> void:
 		shop_script.row_price({"item_id": "tinyhealthpotion", "price": 333}) == 333
 		and shop_script.row_price({"item_id": "tinyhealthpotion", "price": 333}, true) == 0)
 	var mana: ItemData = ItemRegistry.get_item("tinymanapotion")
-	# THE REAL POTIONS (0.74.0, found at the merge in a clone without the art
-	# pack): their .tres name pack icons, so without the pack ItemRegistry has
-	# no such items and these two are the pack's to judge.
-	check_needs_pack("  and for a row without one, its value at the markup in force, the server's way",
+	check("  and for a row without one, its value at the markup in force, the server's way",
 		potion != null and mana != null and shop_script.row_price({"item_id": "tinymanapotion"})
 		== rules_script.price_for(mana.value if mana != null else 0, 1.5), shop_script.row_price({"item_id": "tinymanapotion"}))
 	var drawn: Array[String] = []
@@ -1633,18 +1628,17 @@ func _test_economy_rules_on_the_client() -> void:
 		var label: Node = row.find_child("price", true, false)
 		if label is Label:
 			drawn.append((label as Label).text)
-	check_needs_pack("  and the shelf draws both", mana != null
+	check("  and the shelf draws both", mana != null
 		and drawn == ["333 g", "%s g" % GameConstants.commas(rules_script.price_for(mana.value if mana != null else 0, 1.5))],
 		drawn)
 	panel.set_mode("sell")
 	await get_tree().process_frame
-	# The Sell list needs something in the bag the shop will buy - the real
-	# potion, which a clone without the art pack does not have.
-	check_needs_pack("the Sell list's share is the one in force, in words: 10%",
+	# The Sell list needs something in the bag the shop will buy.
+	check("the Sell list's share is the one in force, in words: 10%",
 		panel.notice_label.text.begins_with("The shop pays 10% of what things are worth."), panel.notice_label.text)
 	EconomyRules.adopt({"shop_sell_multiplier": 0.2})
 	panel.show_catalogue({"display_name": "General Store", "stock": [], "sell_prices": {"tinyhealthpotion": 40}})
-	check_needs_pack("  and for an answer without one, the holder's",
+	check("  and for an answer without one, the holder's",
 		panel.notice_label.text.begins_with("The shop pays 20% of what things are worth."), panel.notice_label.text)
 	panel.set_mode("buy")
 	panel.show_catalogue({"shop_id": "generalstore", "display_name": "General Store", "price_multiplier": 1.0,

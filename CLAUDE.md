@@ -1342,35 +1342,27 @@ the author would be worse than a confusing report.
 
 | pack | result | exit |
 |---|---|---|
-| present | 826 passed, 0 failed, 1 skipped | 0 |
-| absent | 794 passed, 0 failed, 13 skipped | **0** |
+| present | 7,978 passed, 0 failed, 1 skipped | 0 |
+| absent | 7,968 passed, 0 failed, 11 skipped | **0** |
 
 The exit code is the point: `run_tests.ps1` gates a commit on it, and CI gates a
-merge on it, so a public clone now passes rather than looking abandoned.
+merge on it, so a public clone passes rather than looking abandoned.
 
-**Still open.** 20 checks do not *generate* without the pack — no section aborts,
-but `_test_itemstack()` bails once it has no registry item to test with, and the
-coin-ordering loop iterates over coins that never registered. `ItemStack` is pure
-logic and should not need purchased art to be tested; building its cases from a
-synthetic `ItemData` instead of the registry would let those run everywhere.
+**Ten checks need the art, and only those** (after 0.194.5): a picture that is
+there, its size, its pixels. An ITEM is not one - every item loads in a clone
+with no picture ("An item without its picture is still an item") - so a test
+may put any real item in a bag, a trade or a chest, and asks for no stand-in.
 
-**Since 0.194.5 a clone registers every item, with no picture** ("An item
-without its picture is still an item"), so the stand-ins below add nothing
-and a new test needs none. They are the history of the same fault.
-
-**A test that fills a bag with real items needs stand-ins in a clone
-(28 Oct).** From 0.93.0 GitHub's run failed on every push - and mailed the
-owner each time - with five failures and a SCRIPT ERROR on
-`tinyhealthpotion`: the trade-from-the-bag and Endless-chest sections fill
-a bag, a trade and a chest with `tinyhealthpotion`, `ironsword` and
-`coppercoin`, whose `.tres` point at the pack's pictures, so a clone
-registers none of them. Not a fact about the art, so not a skip: the base's
-`_stand_ins_for(ids)` registers a plain ItemData (`PACK_STAND_INS`: type,
-slot and stack as the real one) for each id the registry lacks, and
-`_drop_stand_ins()` takes them out after; with the pack nothing is added.
-A new test that puts a real item in a grid asks for its stand-in the same
-way. **Run the suite once without `art/pack` before a ship that adds such a
-test** - on a PC it always passes.
+**A skip that is not needed fails.** Until 0.194.5 a clone had 11 of the 230
+items, so prices, recipes, the shop's stock and gear bonuses were marked as
+needing the art too, and the tests that fill a bag registered stand-in items.
+The fix made all of that untrue and nothing said so: GitHub went on skipping
+46 checks it could run, the prices the server pays by among them. So
+`check_needs_pack()` in a clone now FAILS a check that is true without the
+art ("NEEDS NO ART"). Make it a `check()`; or, when it is true only because
+there was nothing to look at, count what it looked at, as the shared-picture
+and touch pad ones do. The PC has the pack and cannot see this: **run the
+suite once without `art/pack` before a ship that adds or changes one.**
 
 ### Deleting art a TileSet still uses degrades the scene instead of erroring
 

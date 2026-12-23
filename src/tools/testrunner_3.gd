@@ -78,8 +78,7 @@ func _test_the_shop_gives_the_mythics_away() -> void:
 
 	# THE SELL LIST: the plain piece is the shop's gift and stays; a rolled one
 	# is a drop and sells at the base piece's price, as before.
-	# A stand-in potion: the real ones' pictures are in the private pack, which
-	# a clone does not have. The mythics' are not.
+	# A stand-in potion.
 	var potion: ItemData = _menu_item("zz_free_potion", ItemData.Type.CONSUMABLE, 0, 20)
 	ItemRegistry._items[potion.item_id] = potion
 	var bag := InventoryContainer.new()
@@ -1880,8 +1879,7 @@ func _test_armour_resistance() -> void:
 func _test_quality_rolls() -> void:
 	section("QUALITY ROLLS - a dropped piece's stats, read from its id the server's way")
 
-	# The suite's own pieces, registered for the test: the real ones' pictures
-	# are in the private art pack, and a clone without it does not load them.
+	# The suite's own pieces, registered for the test.
 	var T := ItemData.Type
 	var S := ItemData.EquipSlot
 	var amulet: ItemData = _menu_item("qtest_amulet", T.ARMOR, S.AMULET)
@@ -4019,13 +4017,17 @@ func _test_a_touch_screen_plays_the_game() -> void:
 		first and _func_body(_code_src("res://src/ui/characterhud.gd"), "func _ready(").contains("TouchControls.attach(self)"))
 	check("  shown while the touch screen is in use, and not otherwise", hidden_off and shown_on, [hidden_off, shown_on])
 	var outside: Array = []
+	var pictured: int = 0
 	for id in ["attack", "use", "run"]:
 		var socket_button: Control = pad.get(id)
 		var inside: Rect2 = (socket_button.get("box") as Rect2).grow(-float(socket_button.get("pixel")) * PadScript.SOCKET_FRAME)
 		var drawn_at: Rect2 = socket_button.call("icon_rect")
-		if socket_button.get("picture") != null and not inside.encloses(drawn_at):
+		if socket_button.get("picture") == null:
+			continue
+		pictured += 1
+		if not inside.encloses(drawn_at):
 			outside.append([id, drawn_at, inside])
-	check_needs_pack("  each icon sits inside its socket's frame", outside.is_empty(), outside)
+	check_needs_pack("  each icon sits inside its socket's frame", pictured == 3 and outside.is_empty(), [pictured, outside])
 	var attack_button: Control = pad.get("attack")
 	var thumb := InputEventScreenTouch.new()
 	thumb.index = 1

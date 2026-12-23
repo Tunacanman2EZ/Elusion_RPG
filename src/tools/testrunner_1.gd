@@ -678,9 +678,7 @@ func _test_the_export_carries_every_price() -> void:
 			stale.append("%s is not exported" % item_id)
 		elif exported[item_id] != item.value:
 			stale.append("%s: .tres %d, gamedata.json %d" % [item_id, item.value, exported[item_id]])
-	# THE REGISTRY NEEDS THE PACK: an item whose icon will not load is not
-	# registered, so in a clone without art/pack there is nothing to compare.
-	check_needs_pack("every item's price in gamedata.json is its .tres value (re-run the exporter if not)",
+	check("every item's price in gamedata.json is its .tres value (re-run the exporter if not)",
 		stale.is_empty() and ItemRegistry._items.size() == exported.size(), stale)
 
 	# The shape of the 5 Oct pass, so a half-done edit shows: a potion costs
@@ -697,7 +695,7 @@ func _test_the_export_carries_every_price() -> void:
 		var ratio: float = (float(potion.value) / potion.restore_amount) / (float(fish.value) / fish.restore_amount)
 		if ratio < 0.8 or ratio > 1.25:
 			off.append("%s %.2f of %s" % [pair[0], ratio, pair[1]])
-	check_needs_pack("a potion costs about what the cooked fish of its tier does, per point healed",
+	check("a potion costs about what the cooked fish of its tier does, per point healed",
 		off.is_empty(), off)
 	print("  %d prices exported and current" % exported.size())
 
@@ -3791,9 +3789,9 @@ func _test_enemy_constants() -> void:
 		"contract %s, game %s" % [constants.get("gold_large_id"), BaseEnemy.GOLD_LARGE_ID])
 
 	# Both gold ids have to name items that exist, or a kill pays out nothing.
-	check_needs_pack("the small gold item exists", ItemRegistry.has_item(BaseEnemy.GOLD_SMALL_ID),
+	check("the small gold item exists", ItemRegistry.has_item(BaseEnemy.GOLD_SMALL_ID),
 		BaseEnemy.GOLD_SMALL_ID)
-	check_needs_pack("the large gold item exists", ItemRegistry.has_item(BaseEnemy.GOLD_LARGE_ID),
+	check("the large gold item exists", ItemRegistry.has_item(BaseEnemy.GOLD_LARGE_ID),
 		BaseEnemy.GOLD_LARGE_ID)
 
 	check("pet_odds_fallback matches",
@@ -3969,7 +3967,7 @@ func _test_every_exported_constant(constants: Dictionary) -> void:
 	# denomination naming an item ItemRegistry has not got is a coin the server
 	# will make change in and the game cannot draw.
 	for item_id in BaseEnemy.GOLD_DENOMINATION_IDS:
-		check_needs_pack("the '%s' coin exists" % String(item_id),
+		check("the '%s' coin exists" % String(item_id),
 			ItemRegistry.has_item(String(item_id)), String(item_id))
 
 	# And it must be ordered richest-first with no ties, because make_change()
@@ -4494,7 +4492,7 @@ func _test_itemstack() -> void:
 
 	var item: ItemData = _any_stackable_item()
 	if item == null:
-		check_needs_pack("a stackable item exists to test with", false,
+		check("a stackable item exists to test with", false,
 			"no stackable ItemData under data/items")
 		return
 
@@ -5089,10 +5087,8 @@ func _test_a_pet_says_how_to_summon_it() -> void:
 	var sword: ItemData = ItemRegistry.get_item("ironsword")
 	check("the pet's use line says right-click", pet != null and ItemTooltip.use_line(pet).begins_with("Right-click"),
 		ItemTooltip.use_line(pet) if pet != null else "no petsniper")
-	# The sword's icon is in the private art pack, and ItemRegistry turns away
-	# an item whose icon is missing - so in a clone there is no sword to ask.
 	# A sword says how it is put on, since 0.93.3 (_test_fewer_clicks).
-	check_needs_pack("  and a sword says how it is put on instead", sword != null
+	check("  and a sword says how it is put on instead", sword != null
 		and ItemTooltip.use_line(sword) == ItemTooltip.GEAR_USE_LINE)
 	var pets_seen := 0
 	var silent: Array = []
@@ -5114,7 +5110,7 @@ func _test_a_pet_says_how_to_summon_it() -> void:
 		tip.description_label.text)
 	if sword != null:
 		tip.show_for_stack(ItemStack.new(sword, 1), null)
-	check_needs_pack("  and the one over a sword does not",
+	check("  and the one over a sword does not",
 		sword != null and not tip.description_label.text.contains("summon"), tip.description_label.text)
 	tip.queue_free()
 	await get_tree().process_frame

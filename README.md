@@ -76,7 +76,7 @@ I started Elusion with no coding experience, and I build it with Claude, Anthrop
 
 **Saying what I want.** Before any work starts, written rules say what to build, how to work (plan first, small steps, nothing built until I approve), and how to work with me. `CLAUDE.md` is the full record of every decision and every trap the project fell into.
 
-**Checking what comes back.** Nothing ships on trust. More than 14,000 automated checks (7,247 on the server, 7,001 in the game) run on every push, and new tests are broken on purpose first to prove they catch the bug. I play the changes myself, compare pictures pixel by pixel when something should look the same, and attack my own server to find holes before players do.
+**Checking what comes back.** Nothing ships on trust. More than 15,000 automated checks (7,247 on the server, 7,978 in the game) run on every push, and new tests are broken on purpose first to prove they catch the bug. I play the changes myself, compare pictures pixel by pixel when something should look the same, and attack my own server to find holes before players do.
 
 **Owning it.** I commit and ship every version myself, and Claude is credited as co-author in the commits. Passwords, keys and the server's address never go into the code. Art is used only under its license, with written permission where it's needed. If something in Elusion is wrong, that's on me.
 
@@ -412,9 +412,9 @@ test_routes.py           8 checks    the route table pinned: every path, endpoin
 
 Each suite points `ELUSION_DB` at a throwaway file before importing `app.py`, so running them never touches the real database. The seventy-seventh, `test_mail.py`, sends a real email to prove the mail settings work, so it needs the SMTP settings in the API's `.env` and is not in the count.
 
-The game has its own in-engine suite as well — `src/tools/testrunner.gd`, run headless by `run_tests.ps1` — **7,001 checks, 0 failures and one skip** — the skip is the sound registry, which is filled one recording at a time (the teleport is the first); see [docs/audio.md](docs/audio.md). It runs inside a real Godot instance with the autoloads up, so it can compare the `.tres` data files against the constants the code actually uses. The first thing it does is load all 273 scripts under `src/` and name any that will not compile, because a build error that surfaces as eight unrelated failures costs an hour to trace.
+The game has its own in-engine suite as well — `src/tools/testrunner.gd`, run headless by `run_tests.ps1` — **7,978 checks, 0 failures and one skip** — the skip is the sound registry, which is filled one recording at a time (the teleport is the first); see [docs/audio.md](docs/audio.md). It runs inside a real Godot instance with the autoloads up, so it can compare the `.tres` data files against the constants the code actually uses. The first thing it does is load all 320 scripts under `src/` and name any that will not compile, because a build error that surfaces as eight unrelated failures costs an hour to trace.
 
-**If you cloned this repo, it will report `6904 passed, 0 failed, 58 skipped` and exit 0.** That is correct. One of those skips is the empty sound registry, which is the same on any machine; the other fifty-seven are worth explaining because they are the one place this repository is deliberately incomplete — see [the note below](#a-clone-is-missing-the-item-art-on-purpose).
+**If you cloned this repo, it will report `7968 passed, 0 failed, 11 skipped` and exit 0.** That is correct. One of those skips is the empty sound registry, which is the same on any machine; the other ten are worth explaining because they are the one place this repository is deliberately incomplete — see [the note below](#a-clone-is-missing-the-item-art-on-purpose).
 
 **Both suites run on GitHub for every push and every pull request** (`.github/workflows/tests.yml`, here and in the API repo). The game's run is a clone — no art pack — so a new check that needs the art and does not say so fails there before it reaches anybody who clones this. The API's runs `run_tests.ps1` itself, so a green tick means what a green run on the PC means.
 
@@ -445,7 +445,7 @@ Without the service running, the login screen will tell you it can't reach the s
 
 What that means if you clone: 229 textures the code loads will be absent, so items, weapons, armour and the stat icons render blank. Everything else — the world, the characters, the enemies, the bosses, all the systems — works.
 
-The test suite understands the difference. The fifty-six checks that genuinely need that art report as **skipped, with the reason**, and the run exits 0. They stay ordinary failing checks on a machine that has the pack, so a renamed icon is still caught by someone who can see it.
+The test suite understands the difference. The ten checks that genuinely need that art - a picture that is there, its size, its pixels - report as **skipped, with the reason**, and the run exits 0. They stay ordinary failing checks on a machine that has the pack, so a renamed icon is still caught by someone who can see it. Everything else runs in a clone too, and a check marked as needing the art that turns out true without it fails there, so the list cannot quietly grow.
 
 This boundary was also worth one real bug. `kingdomboard.gd` used `preload()` on two of those textures, and `preload` resolves at compile time — so in a clone that script did not compile and `KingdomBoard` did not exist. One missing decoration removed an entire screen, silently. It now holds paths and loads lazily, and the header keeps its column widths when the texture is null.
 

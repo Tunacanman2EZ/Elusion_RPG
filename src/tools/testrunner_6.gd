@@ -2640,9 +2640,8 @@ func _test_trades_reach_the_right_people() -> void:
 	# ---- history ----
 	panel._apply_recent({"trades": [record], "now": 3601})
 	var recent_texts: Array = _guild_texts(panel.recent_list)
-	# THE ITEM'S NAME AS THE REGISTRY HAS IT - "Iron Sword" with the art pack
-	# present, its id without (a .tres naming missing art does not load). The
-	# sentence is what is under test, not the pack.
+	# THE ITEM'S NAME AS THE REGISTRY HAS IT: the sentence is what is under
+	# test.
 	var sword_name: String = TradePanel.item_name("ironsword")
 	var potion_name: String = TradePanel.item_name("tinyhealthpotion")
 	check("recent trades are listed from your side",
@@ -2678,8 +2677,6 @@ func _test_trades_reach_the_right_people() -> void:
 		{"item_id": "tinyhealthpotion", "quantity": 3}], 20)
 	check("lists read as lists",
 		listed == "%s, 3 x %s and 20 gold" % [sword_name, potion_name], listed)
-	# A PET, because the pets are the items whose art is not in the private pack
-	# - so this one is meaningful on a clone without it, where the sword is not.
 	check("an item the registry knows is called by its name, not its id",
 		TradePanel.item_name("petboss") == "Crowned Companion", TradePanel.item_name("petboss"))
 	check("and one it does not know falls back to its id rather than to nothing",
@@ -4087,9 +4084,6 @@ func _test_combat_bounds_match_the_game() -> void:
 	check("every area has a map, and no map is an area the game does not have",
 		known_areas.keys().all(func(k) -> bool: return areas.has(k))
 		and areas.keys().all(func(k) -> bool: return known_areas.has(k)), [known_areas.keys(), areas.keys()])
-	if not _pack_present():
-		check_needs_pack("each area's monsters stand where the map says, and are what it says", false)
-		return
 	var stale: Array = []
 	for area_id in known_areas:
 		# Through the registry, which waits for a scene still loading in the

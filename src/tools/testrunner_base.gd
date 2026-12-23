@@ -1215,12 +1215,11 @@ func check(label: String, condition: bool, detail: Variant = "") -> void:
 # of the PUBLIC repository cannot have it, by design and by licence - those files
 # may be used in this game and not redistributed.
 #
-# WHY A SKIP AND NOT A FAILURE. Measured on a clone with the pack removed, this
-# suite reported 12 failures and did not run 20 further checks. Every one of those
-# was the licence boundary working exactly as intended, and all of it read as a
-# broken project. Cloning a repository and running its tests is close to the first
+# WHY A SKIP AND NOT A FAILURE. A clone whose missing pictures were reported as
+# failures would be the licence boundary working exactly as intended, and would
+# read as a broken project. Cloning a repository and running its tests is close to the first
 # thing anybody evaluating it does, so that output is the project's first
-# impression, and "12 failed" and "12 skipped, private art pack not present" are
+# impression, and "10 failed" and "10 skipped, private art pack not present" are
 # the same fact told two ways - one of which is true.
 #
 # It also has to stay honest in the other direction: on a machine that HAS the
@@ -1231,7 +1230,12 @@ func check(label: String, condition: bool, detail: Variant = "") -> void:
 # NOT the same thing as the compile check's problem. kingdomboard.gd used to
 # preload() two of these files, which made the whole script fail to COMPILE
 # without the pack - that was a real defect and it was fixed rather than skipped.
-# Skipping is only for facts that genuinely cannot be known without the art.
+# Skipping is only for facts that genuinely cannot be known without the art: a
+# picture that is there, its size, its pixels. AN ITEM IS NOT ONE - every item
+# loads without its picture since 0.194.5 - and 46 checks went on being skipped
+# after that because nothing said they could run. So now something does: in a
+# clone, one that is true without the art is a FAILURE. Make it a check(), or,
+# if it is true only because there was nothing to look at, count what it saw.
 func _pack_present() -> bool:
 	# The submodule directory exists but is empty in a clone that never ran
 	# `git submodule update`, so the test is for a FILE, not the folder - the same
@@ -1239,43 +1243,14 @@ func _pack_present() -> bool:
 	return ResourceLoader.exists("res://art/pack/currency/goldpile.png")
 
 
-# STAND-INS FOR THE PACK'S ITEMS (28 Oct). A test that fills a bag, a trade
-# or a chest with real ids - tinyhealthpotion, ironsword, coppercoin - reads
-# them from ItemRegistry, and a clone without the private art pack registers
-# none of them (their .tres point at the pack's pictures). On GitHub that was
-# five failures and a SCRIPT ERROR from 0.93.0 on, every push, mailed to the
-# owner. These are not facts about the art, so they are not skips: the test
-# registers a plain ItemData for each id the registry lacks - type, slot and
-# stack as the real one has them - and takes them out after. With the pack,
-# nothing is added and the real items are used.
-const PACK_STAND_INS := {
-	"tinyhealthpotion": [ItemData.Type.CONSUMABLE, ItemData.EquipSlot.NONE, 20],
-	"ironsword": [ItemData.Type.WEAPON, ItemData.EquipSlot.WEAPON, 1],
-	"coppercoin": [ItemData.Type.CURRENCY, ItemData.EquipSlot.NONE, 9999],
-}
-
-
-func _stand_ins_for(ids: Array) -> Array:
-	"""Register a stand-in for each of `ids` (keys of PACK_STAND_INS) the
-	registry does not hold; returns the ids added, for _drop_stand_ins()."""
-	var added: Array = []
-	for id in ids:
-		if ItemRegistry.has_item(id) or not PACK_STAND_INS.has(id):
-			continue
-		var spec: Array = PACK_STAND_INS[id]
-		ItemRegistry._items[id] = _menu_item(id, spec[0], spec[1], spec[2])
-		added.append(id)
-	return added
-
-
-func _drop_stand_ins(added: Array) -> void:
-	for id in added:
-		ItemRegistry._items.erase(id)
-
-
 func check_needs_pack(label: String, condition: bool, detail: Variant = "") -> void:
-	"""check(), unless the private art pack is absent - then it is a skip."""
+	"""check(), unless the private art pack is absent - then it is a skip, and
+	a failure if `condition` holds all the same: it never needed the art."""
 	if not _pack_present():
+		if condition:
+			check("%s - NEEDS NO ART: it is true without the pack, so make it a check()" % label, false,
+				"or count what it looked at, if it saw nothing")
+			return
 		# THE REASON TRAVELS WITH THE LABEL, because the summary at the end no
 		# longer supplies one for the whole list - see _report().
 		skipped += 1
@@ -2542,8 +2517,7 @@ class CookingCook extends Node:
 # people can make with the food also". The server's half is the API's
 # test_larder.py; this is the client's - the cooking window's Recipes tab, the
 # FoodBuff autoload and what it moves, the catch naming its bait, and the
-# tooltips - against a stand-in server, with stand-in items so it runs in a
-# clone without the private art pack.
+# tooltips - against a stand-in server, with stand-in items.
 
 class LarderServer extends Node:
 	# Answers the routes the larder's client talks to, as the server would.
@@ -2638,8 +2612,7 @@ class LarderServer extends Node:
 
 
 func _larder_item(item_id: String, title: String, tint: Color) -> ItemData:
-	# A stand-in with a picture of its own, made here - the real larder's icons
-	# are in the private art pack.
+	# A stand-in with a picture of its own, made here.
 	var data := ItemData.new()
 	data.item_id = item_id
 	data.display_name = title

@@ -3564,7 +3564,7 @@ func _test_crownfall() -> void:
 		has_boss and threw and stunned and split and planted and slain == 1 and won and crumbling > 50 and left_standing == 0
 		and run.state == Run.State.AIM and run.map_index == 5 and run.boss == null and king.sprite == null,
 		[has_boss, threw, stunned, split, planted, slain, won, crumbling, left_standing, run.map_index])
-	check_needs_pack("  the Slime King is his own art, recoloured light", king_art)
+	check("  the Slime King is his own art, recoloured light", king_art)
 	# ---- the Sprite ----
 	run.begin(9)
 	var sprite_boss = run.boss

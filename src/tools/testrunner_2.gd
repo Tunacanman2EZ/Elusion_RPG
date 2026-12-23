@@ -2480,10 +2480,10 @@ func _test_the_larder_loads() -> void:
 				or item.max_stack != int(want[2]) or item.droppable or item.display_name == "" \
 				or item.description == "" or item.value <= 0:
 			wrong_kind.append(id)
-	check_needs_pack("every one of them is in the registry", absent.is_empty(), absent)
+	check("every one of them is in the registry", absent.is_empty(), absent)
 	check_needs_pack("  each with its icon, 16 x 16, cut to art/pack/<materials|food|fishing>/<id>.png",
 		wrong_icon.is_empty(), wrong_icon)
-	check_needs_pack("  and its type, its stack, a name, a description, a price, and never generic loot",
+	check("  and its type, its stack, a name, a description, a price, and never generic loot",
 		wrong_kind.is_empty(), wrong_kind)
 
 	# NO TWO ITEMS SHARE A PICTURE. The owner's rule is one whole cell of the
@@ -2506,7 +2506,8 @@ func _test_the_larder_loads() -> void:
 			and FileAccess.file_exists("res://art/pack/smith/anvil.png") else null
 	if anvil != null and owner_of.has(anvil.get_image().get_data()):
 		shared.append("the anvil and %s" % owner_of[anvil.get_image().get_data()])
-	check_needs_pack("no new icon is the same picture as any other item's", shared.is_empty(), shared)
+	check_needs_pack("no new icon is the same picture as any other item's",
+		owner_of.size() > expected.size() and shared.is_empty(), [owner_of.size(), shared])
 	check_needs_pack("  and the smith's anvil is cut too, 16 x 16 (art/pack/smith/anvil.png)",
 		anvil != null and anvil.get_size() == Vector2(16, 16))
 
@@ -2531,16 +2532,16 @@ func _test_the_larder_loads() -> void:
 		if meal.recipe_level < 1 or meal.recipe_mastery_level < meal.recipe_level or meal.recipe_xp <= 0:
 			bad_recipes.append("%s: level %d, mastery %d, xp %d" % [meal.item_id,
 				meal.recipe_level, meal.recipe_mastery_level, meal.recipe_xp])
-	check_needs_pack("every recipe combines two or more real items, at least one of each, and trains cooking",
+	check("every recipe combines two or more real items, at least one of each, and trains cooking",
 		meals.size() == LARDER_MEALS.size() and bad_recipes.is_empty(), bad_recipes)
 	var loops: Array = _larder_recipe_loops(recipes)
-	check_needs_pack("  and no recipe needs itself, however many meals it goes through",
+	check("  and no recipe needs itself, however many meals it goes through",
 		not recipes.is_empty() and loops.is_empty(), loops)
 	check("  (the loop finder finds one when it is there, two meals deep and through itself)",
 		_larder_recipe_loops({"a": {"b": 1}, "b": {"salt": 1, "a": 1}}).size() == 1
 		and _larder_recipe_loops({"a": {"a": 1}}).size() == 1
 		and _larder_recipe_loops({"soup": {"broth": 1}, "broth": {"bone": 2}}).is_empty())
-	check_needs_pack("  a meal can be made from another: Shadowcap Soup takes Bone Broth, the Royal Banquet a sushi and a tart",
+	check("  a meal can be made from another: Shadowcap Soup takes Bone Broth, the Royal Banquet a sushi and a tart",
 		recipes.get("shadowcapsoup", {}).has("bonebroth")
 		and recipes.get("royalbanquet", {}).has("azuretangsushi")
 		and recipes.get("royalbanquet", {}).has("nightberrytart"))
@@ -2571,10 +2572,10 @@ func _test_the_larder_loads() -> void:
 			if meal.restore_amount <= cooked.restore_amount:
 				not_more.append("%s %d vs %s %d" % [meal.item_id, meal.restore_amount,
 					cooked.item_id, cooked.restore_amount])
-	check_needs_pack("every meal heals", meals.size() == LARDER_MEALS.size() and no_heal.is_empty(), no_heal)
-	check_needs_pack("  and gives a buff that says what it is and how long it lasts", no_buff.is_empty(), no_buff)
-	check_needs_pack("  and needs no cooking level to eat", gated.is_empty(), gated)
-	check_needs_pack("  and a meal with a fish in it heals more than the fish cooked on its own",
+	check("every meal heals", meals.size() == LARDER_MEALS.size() and no_heal.is_empty(), no_heal)
+	check("  and gives a buff that says what it is and how long it lasts", no_buff.is_empty(), no_buff)
+	check("  and needs no cooking level to eat", gated.is_empty(), gated)
+	check("  and a meal with a fish in it heals more than the fish cooked on its own",
 		not_more.is_empty(), not_more)
 
 	# THE WORDS. The same as the tooltip's for the same stat on gear, so a meal
@@ -2611,9 +2612,9 @@ func _test_the_larder_loads() -> void:
 		if bait == null or bait.bait_rolls != int(LARDER_BAITS[id]) or worm == null \
 				or bait.bait_rolls <= worm.bait_rolls:
 			weak_bait.append("%s: %s" % [id, str(bait.bait_rolls) if bait != null else "missing"])
-	check_needs_pack("the worm is bait that rolls once", worm != null and worm.bait_rolls == 1,
+	check("the worm is bait that rolls once", worm != null and worm.bait_rolls == 1,
 		str(worm.bait_rolls) if worm != null else "no worm")
-	check_needs_pack("  and the lugworm and the glowgrub roll more than the worm: 2 and 3",
+	check("  and the lugworm and the glowgrub roll more than the worm: 2 and 3",
 		weak_bait.is_empty(), weak_bait)
 
 	# ---- and nothing older changed meaning -------------------------------------
@@ -2626,7 +2627,7 @@ func _test_the_larder_loads() -> void:
 		if item.is_meal() or item.buff_kind != ItemData.BuffKind.NONE or item.buff_amount != 0 \
 				or item.buff_seconds != 0 or (item.bait_rolls != 0 and item.item_id != "fishingworm"):
 			changed.append(item.item_id)
-	check_needs_pack("no item from before the larder is a meal, carries a buff, or is bait but the worm",
+	check("no item from before the larder is a meal, carries a buff, or is bait but the worm",
 		all_items.size() > expected.size() and changed.is_empty(), changed)
 	check("  and a monster with no material_drops in its .tres drops none",
 		EnemyData.new().material_drops.is_empty())
@@ -2728,7 +2729,7 @@ func _test_the_store_sells_the_larder() -> void:
 		if int(row.get("value", -2)) != own or own <= 0:
 			mispriced.append("%s: .tres %d, export %s" % [id, own, str(row.get("value", "none"))])
 	check("  at its value", is_equal_approx(store.price_multiplier, 1.0), store.price_multiplier)
-	check_needs_pack("  and gamedata.json says the same value as each .tres", mispriced.is_empty(), mispriced)
+	check("  and gamedata.json says the same value as each .tres", mispriced.is_empty(), mispriced)
 
 	# THE SHELVES: bait with the rods, staples on a cooking shelf of their own.
 	# Before that shelf existed the staples fell to "supplies" AFTER the fishing
@@ -2745,7 +2746,7 @@ func _test_the_store_sells_the_larder() -> void:
 		shelved_wrong)
 	# The server's catalogue rows carry no bait_rolls; the registry answers.
 	var server_row: Dictionary = {"item_id": "glowgrub", "type_name": "MATERIAL", "tier": 3}
-	check_needs_pack("  and a bait is on the fishing shelf from the server's row too, which has no bait_rolls",
+	check("  and a bait is on the fishing shelf from the server's row too, which has no bait_rolls",
 		panel_script.shelf_of(server_row) == "fishing", panel_script.shelf_of(server_row))
 
 
@@ -2798,7 +2799,7 @@ func _test_the_export_carries_the_larder() -> void:
 	for id in ["fishingworm"] + LARDER_BAITS.keys():
 		if ItemRegistry.has_item(id) and int(rows.get(id, {}).get("bait_rolls", -1)) != ItemRegistry.get_item(id).bait_rolls:
 			disagree.append("%s.bait_rolls" % id)
-	check_needs_pack("  each meal's recipe and buff, and each bait's rolls, are its .tres's (re-run the exporter if not)",
+	check("  each meal's recipe and buff, and each bait's rolls, are its .tres's (re-run the exporter if not)",
 		disagree.is_empty(), disagree)
 
 	# THE DROPS, row for row against the .tres files.
@@ -3998,9 +3999,8 @@ func _test_windows_snap_to_their_text() -> void:
 	cook.call("_set_view", 0)
 	for i in 3:
 		await get_tree().process_frame
-	# THE FISH TAB IS THE SHORTER ONE with the art pack's meals; a clone has
-	# none of their icons and a short list, so the window is held to the Fish
-	# tab's own size, whichever way that is.
+	# THE FISH TAB IS THE SHORTER ONE, but the window is held to the Fish tab's
+	# own size, whichever way that is.
 	var fish_want: Vector2 = (cook.get("_window") as PanelWindow).natural_size()
 	check("  and the Fish tab takes the window to its own size - down, from the meals",
 		cook.size.distance_to(fish_want) < 1.5, [cook.size, fish_want, recipes_at_normal])
@@ -4771,8 +4771,6 @@ func _test_the_store_sells_the_next_set() -> void:
 	check("generalstore.tres loads as a ShopData", store != null)
 	if store == null:
 		return
-	# THE REGISTRY NEEDS THE PACK: every item's icon is in art/pack, and an item
-	# whose icon will not load is not registered. Without it these are skips.
 	var stock: Array[String] = store.stock
 	var missing: Array = []
 	var too_good: Array = []
@@ -4785,11 +4783,11 @@ func _test_the_store_sells_the_next_set() -> void:
 			missing.append(item.item_id)
 		if item.tier >= 5 and stock.has(item.item_id):
 			too_good.append(item.item_id)
-	check_needs_pack("every weapon and armour piece of iron to amethyst is stocked",
+	check("every weapon and armour piece of iron to amethyst is stocked",
 		gear_seen > 0 and missing.is_empty(), missing)
-	check_needs_pack("  and nothing of ember or above", too_good.is_empty(), too_good)
+	check("  and nothing of ember or above", too_good.is_empty(), too_good)
 	var unknown: Array = stock.filter(func(id: String) -> bool: return not ItemRegistry.has_item(id))
-	check_needs_pack("  every stocked id is a real item", unknown.is_empty(), unknown)
+	check("  every stocked id is a real item", unknown.is_empty(), unknown)
 	check("  sold at its value", is_equal_approx(store.price_multiplier, 1.0), store.price_multiplier)
 
 	# THE SERVER SELLS FROM gamedata.json, not from the .tres. An export that

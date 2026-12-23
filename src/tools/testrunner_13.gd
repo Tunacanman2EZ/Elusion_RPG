@@ -986,7 +986,7 @@ func _test_the_crownfall_map_is_neater() -> void:
 		rulers.append(str(run.ruler_of(i).get("enemy", "")))
 	var light_art: Sprite2D = run._crest_sprites[0]
 	var wind_art: Sprite2D = run._crest_sprites[1]
-	check_needs_pack("  each crest shows its crowned ruler from its own art (%s): the Light's in its colours, the Wind's a shadow without its recolour"
+	check("  each crest shows its crowned ruler from its own art (%s): the Light's in its colours, the Wind's a shadow without its recolour"
 		% ", ".join(rulers),
 		not rulers.has("") and run._crest_sprites.all(func(a: Variant) -> bool: return a != null)
 		and light_art.position.distance_to(run.kingdom_spot(0)) < 4.0 and light_art.modulate.v > 0.5

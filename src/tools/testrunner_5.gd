@@ -425,7 +425,7 @@ func _test_the_mage_has_an_off_hand() -> void:
 	var mage_ok: bool = ItemRegistry.has_item("irontome") \
 		and ItemRegistry.get_item("irontome").required_classes == ["mage", "healer"] \
 		and ItemData.slot_name(ItemRegistry.get_item("embertome").equip_slot) == "shield"
-	check_needs_pack("  and the game's registry has them", mage_ok)
+	check("  and the game's registry has them", mage_ok)
 
 
 # =============================================================================
@@ -648,21 +648,11 @@ func _test_the_cooking_window_cooks_meals() -> void:
 	var first_row: float = (list.get_child(0) as Control).get_combined_minimum_size().y if list.get_child_count() > 0 else 0.0
 	var four: float = first_row * Cooking.RECIPE_ROWS_SHOWN \
 		+ float(list.get_theme_constant("separation")) * (Cooking.RECIPE_ROWS_SHOWN - 1)
-	# MORE MEALS THAN FOUR ROWS needs the real catalogue: a clone without the
-	# art pack loads none of its meals (their icons are the pack's), and the
-	# stand-ins alone are a list too short to scroll (0.74.0, at the merge).
-	if list.get_child_count() > Cooking.RECIPE_ROWS_SHOWN:
-		check("  and the list shows four whole meals and scrolls the rest, rather than growing off the screen",
-			Cooking.RECIPE_ROWS_SHOWN == 4 and first_row > 0.0 and list.get_combined_minimum_size().y > four
-			and is_equal_approx(scroll.custom_minimum_size.y, four)
-			and panel.position.y >= 0.0 and panel.position.y + panel.size.y <= panel.get_viewport_rect().size.y,
-			[scroll.custom_minimum_size, four, list.get_combined_minimum_size()])
-	else:
-		check_needs_pack("  and the list shows four whole meals and scrolls the rest, rather than growing off the screen",
-			false, "fewer meals than four rows - the real catalogue's are missing")
-		check("  and a list shorter than four rows shows every meal whole, with nothing to scroll",
-			first_row > 0.0 and is_equal_approx(scroll.custom_minimum_size.y, list.get_combined_minimum_size().y),
-			[scroll.custom_minimum_size, list.get_combined_minimum_size()])
+	check("  and the list shows four whole meals and scrolls the rest, rather than growing off the screen",
+		Cooking.RECIPE_ROWS_SHOWN == 4 and first_row > 0.0 and list.get_combined_minimum_size().y > four
+		and is_equal_approx(scroll.custom_minimum_size.y, four)
+		and panel.position.y >= 0.0 and panel.position.y + panel.size.y <= panel.get_viewport_rect().size.y,
+		[scroll.custom_minimum_size, four, list.get_combined_minimum_size()])
 
 	var meals: Array = Cooking.meals()
 	var every_meal: int = 0
@@ -1252,15 +1242,15 @@ func _test_a_tooltip_says_what_food_is_for() -> void:
 	for data in made:
 		ItemRegistry._items.erase(data.item_id)
 
-	# THE REAL LARDER, where the pack is here to load it.
+	# THE REAL LARDER.
 	var real: Dictionary = {}
 	for id in ["salt", "wildherb", "ironore", "lugworm", "fishingworm", "bonebroth"]:
 		real[id] = ItemTooltip._requirement_lines(ItemRegistry.get_item(id)) if ItemRegistry.has_item(id) else "missing"
-	check_needs_pack("the real ones: salt and wild herb cook, iron ore is the smith's, a lugworm rolls twice and the worm once",
+	check("the real ones: salt and wild herb cook, iron ore is the smith's, a lugworm rolls twice and the worm once",
 		str(real["salt"]).contains("Cooking ingredient") and str(real["wildherb"]).contains("Cooking ingredient")
 		and str(real["ironore"]).contains("Used by the smith")
 		and str(real["lugworm"]).contains("rolled 2 times") and str(real["fishingworm"]).contains("rolled once"), real)
-	check_needs_pack("  and Bone Broth heals, buffs, is made from bone, onion and salt, and goes into a soup",
+	check("  and Bone Broth heals, buffs, is made from bone, onion and salt, and goes into a soup",
 		str(real["bonebroth"]).contains("Restores 45 Health") and str(real["bonebroth"]).contains("+45 max health for 15 min")
 		and str(real["bonebroth"]).contains("Made from Old Bone x2") and str(real["bonebroth"]).contains("Cooking ingredient"),
 		real["bonebroth"])
@@ -1274,8 +1264,7 @@ func _test_the_fire_shows_the_fish_it_cooks() -> void:
 	# through the NEXT fish's bar; a click on another fish showed that fish while
 	# the first kind went on cooking; the bar flipped to the burn chance between
 	# fish; and the last burnt fish was gone 0.35 s after it burnt.
-	# STAND-IN FISH, so this runs in a clone without the private art pack (the
-	# real fish's icons are in it, and without them they are not loaded). A
+	# STAND-IN FISH, so what burns and how often is the test's own. A
 	# mudfish-like one that never burns at level 20, and a carp-like one that
 	# does 5% of the time, each cooking into a fish with a picture of its own.
 	var made: Array[ItemData] = []
@@ -3063,9 +3052,7 @@ func _test_only_levelling_up_refills() -> void:
 # board: the Donate control, and the titles it buys.
 #
 # STAND-IN GEAR AND MATERIALS, and a stand-in price list handed to the stand-in
-# server, so these run in a clone without the private art pack (every real ore
-# and essence draws its icon from it, and without the pack they do not load) -
-# the cooking section's reason for its stand-in fish.
+# server, so every number asked about is the test's own.
 
 func _test_the_anvil_stands_by_the_shop() -> void:
 	section("THE ANVIL - by the shop, solid, at 1x, reached from where players arrive, clear of every door (0.74.0)")
@@ -3115,15 +3102,13 @@ func _test_the_anvil_stands_by_the_shop() -> void:
 	check("  that its own reach cannot see", (body.collision_layer & anvil.collision_mask) == 0)
 	check("  sized, not scaled", body.scale == Vector2.ONE and foot.scale == Vector2.ONE)
 	var aim: float = _art_ground_y(anvil)
-	check_needs_pack("  its footprint covers where its art meets the ground", _shape_covers(foot, aim),
+	check("  its footprint covers where its art meets the ground", _shape_covers(foot, aim),
 		"art ground at y=%.1f, shape at y=%.1f" % [aim, foot.position.y])
 	# DRIVEN AT THE ART, NOT AT THE SHAPE - the SOLID PROPS section's lesson: a
-	# walker aimed at the shape finds it wherever it has been moved to. Without
-	# the pack there is no art to read, and the shape is all there is to aim at.
-	var drive_y: float = aim if art != null else foot.position.y
-	var blocked: float = await _walk_into(anvil, player_layer, player_mask, drive_y)
+	# walker aimed at the shape finds it wherever it has been moved to.
+	var blocked: float = await _walk_into(anvil, player_layer, player_mask, aim)
 	foot.disabled = true
-	var through: float = await _walk_into(anvil, player_layer, player_mask, drive_y)
+	var through: float = await _walk_into(anvil, player_layer, player_mask, aim)
 	foot.disabled = false
 	check("  it stops a body walking into it, which goes straight through with the shape off",
 		blocked < 0.0 and through > 20.0, [blocked, through])
