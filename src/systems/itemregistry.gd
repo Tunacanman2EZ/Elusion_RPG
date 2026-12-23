@@ -68,7 +68,15 @@ var _roll_part: RegEx = RegEx.create_from_string("([a-z])([0-9]{2,3})")
 func _ready() -> void:
 	# scan the items folder once on autoload init. all .tres files under
 	# ITEMS_PATH get loaded and indexed by item_id.
+	#
+	# AN ITEM WITHOUT ITS PICTURE IS STILL AN ITEM. Most icons are in art/pack,
+	# which a public clone does not have, and by default Godot refuses a whole
+	# .tres over one missing file: a clone had 11 of its 230 items - no sword,
+	# potion or coin - and this said "scanned 11, loaded 11". Now such an item
+	# loads with a null icon, which every slot already draws as blank.
+	ResourceLoader.set_abort_on_missing_resources(false)
 	_scan_folder(ITEMS_PATH)
+	ResourceLoader.set_abort_on_missing_resources(true)
 
 	var loaded: int = _items.size()
 	if OS.is_debug_build():
@@ -84,6 +92,13 @@ func _ready() -> void:
 			"ItemRegistry: %d of %d item resources were rejected — see the errors above for which and why."
 			% [_item_files_seen - loaded, _item_files_seen]
 		)
+
+	var pictureless: int = 0
+	for item in _items.values():
+		if item.icon == null:
+			pictureless += 1
+	if pictureless > 0:
+		push_warning("ItemRegistry: %d of %d items have no picture (is art/pack here?)." % [pictureless, loaded])
 
 # =============================================================================
 # FILESYSTEM SCAN

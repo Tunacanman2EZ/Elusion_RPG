@@ -1351,6 +1351,10 @@ coin-ordering loop iterates over coins that never registered. `ItemStack` is pur
 logic and should not need purchased art to be tested; building its cases from a
 synthetic `ItemData` instead of the registry would let those run everywhere.
 
+**Since 0.194.5 a clone registers every item, with no picture** ("An item
+without its picture is still an item"), so the stand-ins below add nothing
+and a new test needs none. They are the history of the same fault.
+
 **A test that fills a bag with real items needs stand-ins in a clone
 (28 Oct).** From 0.93.0 GitHub's run failed on every push - and mailed the
 owner each time - with five failures and a SCRIPT ERROR on
@@ -16192,6 +16196,32 @@ this one.
   with no request), `_test_the_table_on_a_phone()`,
   `_test_the_gale_is_fair()`, and the camera's foot in
   `_test_the_beholders_table()`. Each sabotaged and watched go red.
+
+### An item without its picture is still an item (0.194.5)
+
+GitHub's run had been red on every push since 0.191.0. The owner, of a patch
+to the test that filled the gap: "i want to fix the root cause not a test
+patch to get things passing".
+- **219 of the 230 items were missing from a clone.** ItemRegistry `load()`ed
+  each .tres, and by default Godot refuses a whole resource over one missing
+  file it names - here an icon in `art/pack`. So a clone had no sword, potion
+  or coin at all, not blank icons as README said. No build a player has ever
+  had was affected: they are exported with the pack.
+- **It did not say so.** A refused file is no ItemData, so it was passed over
+  before `_item_files_seen` counted it: "scanned 11, loaded 11".
+- **The fix** (itemregistry.gd `_ready()`):
+  `ResourceLoader.set_abort_on_missing_resources(false)` round the scan, true
+  again after it. The item loads with a null `icon`, which every slot already
+  draws as blank, and one warning says how many have no picture.
+- **The check that was blind** (`_test_the_larder_loads()`, testrunner_2) now
+  counts the item files on disk as well. A picture missing on a machine that
+  has the pack fails by name; it is a skip without it.
+- **And the readout, a test's own leak.** `_test_measure_every_area()` starts
+  a tour, which switches the performance readout on, and left it on for every
+  section after it: the crowd's row read its cached count, and the screen
+  never rests with the readout up. It puts the readout back now. In play a
+  tour starts and ends in the Testing Ground, which has it on anyway.
+- Run in halves with the pack and without: no failure in either.
 
 ### The welcome card says the town as it is (0.194.4)
 

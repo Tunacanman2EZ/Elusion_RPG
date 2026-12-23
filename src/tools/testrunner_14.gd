@@ -5124,6 +5124,8 @@ func _test_measure_every_area() -> void:
 	var god_was: bool = GameState.god_mode
 	var ground_was: bool = GameState.testing_ground
 	var spawn_was: String = GameState.next_spawn_id
+	# A tour switches the readout on; left on, later sections fail.
+	var readout_was: bool = PerfOverlay.is_shown()
 	GameState.god_mode = false
 	var measure: Node = Measure.new()
 	measure.set("save_path", "")
@@ -5206,6 +5208,7 @@ func _test_measure_every_area() -> void:
 		and Sweep.EVERY_AREA == "every area")
 	measure.queue_free()
 	PerfOverlay.forget_work()
+	PerfOverlay.set_shown(readout_was)
 	GameState.god_mode = god_was
 	GameState.testing_ground = ground_was
 	GameState.next_spawn_id = spawn_was

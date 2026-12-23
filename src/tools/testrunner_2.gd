@@ -2422,6 +2422,16 @@ func _test_one_characters_map_is_not_anothers_world() -> void:
 	WorldMap._save_cache = kept_cache
 	WorldMap._save_dirty = kept_dirty
 
+func _item_files_under(path: String) -> int:
+	var count: int = 0
+	for entry in ResourceLoader.list_directory(path):
+		if entry.ends_with("/"):
+			count += _item_files_under(path + entry)
+		elif entry.ends_with(".tres"):
+			count += 1
+	return count
+
+
 func _test_the_larder_loads() -> void:
 	section("LARDER - the 67 new materials, staples, baits and meals load, each with a picture of its own (0.74.0)")
 
@@ -2431,6 +2441,16 @@ func _test_the_larder_loads() -> void:
 	check("the registry loaded every item resource it found",
 		ItemRegistry._item_files_seen == all_items.size(),
 		"scanned %d, loaded %d" % [ItemRegistry._item_files_seen, all_items.size()])
+	# Counted off the disk: a file that will not load never reaches the count
+	# above, so a clone without art/pack read "scanned 11, loaded 11" of 230.
+	var on_disk: int = _item_files_under("res://data/items/")
+	check("  and that is every item file on disk, with or without the art pack",
+		on_disk > 200 and all_items.size() == on_disk, "%d files, %d loaded" % [on_disk, all_items.size()])
+	var pictureless: Array = []
+	for item in all_items:
+		if item.icon == null:
+			pictureless.append(item.item_id)
+	check_needs_pack("  and every one has its picture", pictureless.is_empty(), pictureless)
 
 	var expected: Dictionary = _larder_expected()
 	check("the larder is 67 items: 22 for the smith, 14 produce, 10 staples, 2 baits, 19 meals",
