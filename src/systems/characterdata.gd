@@ -215,6 +215,12 @@ var storage: SaveStorage = null
 # is logged in (fresh boot, or after clear_current_user()).
 var current_username: String = ""
 
+# GOES UP WHENEVER SOMEBODY LEAVES OR LOGS IN (0.194.8, clear_current_user()).
+# An answer asked for under another number is for somebody who is not here any
+# more; the slot alone let the next account's character in the same slot take
+# it. See still_playing().
+var login_number: int = 0
+
 # 4 character slots, each a dictionary (or null if empty)
 var character_slots: Array = [null, null, null, null]
 
@@ -311,6 +317,7 @@ func clear_current_user() -> void:
 	# write would then have nowhere to go.
 	flush_save()
 
+	login_number += 1
 	current_username = ""
 	storage = null
 	load_failed = false
@@ -1531,15 +1538,23 @@ func _ask_equip(path: String, body: Dictionary) -> Dictionary:
 	return await Api.post(path, body)
 
 
-func _player_now(asked_for: Variant, slot: int) -> Node:
+func still_playing(slot: int, login: int) -> bool:
+	"""Whether whoever asked, with `slot` and `login_number` as they were then,
+	is still the one playing. For anything that waits for the server and then
+	shows the answer to a player."""
+	return login == login_number and slot == active_character_index
+
+
+func _player_now(asked_for: Variant, slot: int, login: int) -> Node:
 	"""Who an answer belongs to once the wait for it is over: the player who
 	asked, or the one the next area made of the same character, or null.
 
 	NO TYPE ON asked_for, ON PURPOSE. A portal frees the player during the wait
 	and this autoload carries on; a freed object handed to a typed parameter
-	stops the caller on that line (combat.gd, report_kill()). THE SLOT, because
-	a different character may have been picked since, and this is not theirs."""
-	if slot != active_character_index:
+	stops the caller on that line (combat.gd, report_kill()). THE SLOT AND THE
+	LOGIN, because a different character may have been picked since, or somebody
+	else logged in, and this is not theirs."""
+	if not still_playing(slot, login):
 		return null
 	if is_instance_valid(asked_for):
 		return asked_for
@@ -1577,8 +1592,9 @@ func equip_item(player: Node, item_id: String, position: int = -1) -> bool:
 	}
 	if position >= 0:
 		body["position"] = position
+	var login: int = login_number
 	var res: Dictionary = await _ask_equip("/api/character/equip", body)
-	var wearer: Node = _player_now(player, int(body["slot"]))
+	var wearer: Node = _player_now(player, int(body["slot"]), login)
 	if not res.get("ok", false):
 		_notify_equip_refusal(wearer, res)
 		return false
@@ -1596,11 +1612,12 @@ func unequip_slot(player: Node, slot_name: String) -> String:
 		return ""
 
 	var slot: int = active_character_index
+	var login: int = login_number
 	var res: Dictionary = await _ask_equip("/api/character/unequip", {
 		"slot": slot,
 		"equip_slot": slot_name,
 	})
-	var wearer: Node = _player_now(player, slot)
+	var wearer: Node = _player_now(player, slot, login)
 	if not res.get("ok", false):
 		_notify_equip_refusal(wearer, res)
 		return ""
@@ -1976,14 +1993,18 @@ func resync_carry() -> bool:
 	var index: int = active_character_index
 	if index < 0:
 		return false
+	var login: int = login_number
 	var res: Dictionary = await _ask_again("/api/character?slot=%d" % index)
 	var data: Variant = res.get("data", {})
-	if not res.get("ok", false) or not (data is Dictionary):
+	if login != login_number or not res.get("ok", false) or not (data is Dictionary):
 		return false
 	var status: Variant = (data as Dictionary).get("status", {})
 	var gold: int = int((status as Dictionary).get("gold", -1)) if status is Dictionary else -1
 	var landed: bool = _apply_server_carry({"slot": index, "inventory": (data as Dictionary).get("inventory", []), "gold": gold}, null)
 	var account: Dictionary = await _ask_again("/api/account")
+	# The bank is the account's, so only the login matters here.
+	if login != login_number:
+		return false
 	if account.get("ok", false) and account.get("data") is Dictionary:
 		var held: Dictionary = account["data"]
 		if held.has("bank_gold"):
@@ -2004,14 +2025,20 @@ func _ask_again(path: String) -> Dictionary:
 func _move_bank_gold(op: String, amount: int, player: Node) -> bool:
 	if amount <= 0 or player == null:
 		return false
-	var body: Dictionary = {"slot": active_character_index, "op": op, "amount": amount}
+	var slot: int = active_character_index
+	var login: int = login_number
+	var body: Dictionary = {"slot": slot, "op": op, "amount": amount}
 	var res: Dictionary = {}
 	if bank_gold_request.is_valid():
 		res = await bank_gold_request.call(body)
 	else:
 		res = await Api.post("/api/bank/gold", body, BANK_GOLD_TIMEOUT)
-	# PAST AN AWAIT: the character may be gone by now. Collapse it to null once.
-	var target: Node = player if is_instance_valid(player) else null
+	# PAST AN AWAIT: somebody else may be logged in, and then none of this is
+	# theirs. Otherwise the player is whoever _player_now() says: until 0.194.8 a
+	# portal during the wait left the old purse in the next area.
+	if login != login_number:
+		return false
+	var target: Node = _player_now(player, slot, login)
 	if not res.get("ok", false):
 		# api.gd has already turned the answer into a sentence ("Cannot deposit
 		# 200 - only 57 carried."), which is the thing the player needs.
@@ -2023,9 +2050,14 @@ func _move_bank_gold(op: String, amount: int, player: Node) -> bool:
 		return false
 	var data: Dictionary = res.get("data", {}) if res.get("data", {}) is Dictionary else {}
 	set_bank_gold(int(data.get("bank_gold", get_bank_gold())))
-	if target != null and data.has("carried_gold"):
-		target.set("gold", int(data["carried_gold"]))
-		save_character_state(target)
+	if data.has("carried_gold"):
+		if target != null:
+			target.set("gold", int(data["carried_gold"]))
+			save_character_state(target)
+		elif character_slots[slot] is Dictionary:
+			# Between two areas, or another character picked: the purse is kept
+			# with the character, for the player made from it next.
+			character_slots[slot]["gold"] = int(data["carried_gold"])
 	return true
 
 

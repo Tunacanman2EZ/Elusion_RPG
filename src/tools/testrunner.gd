@@ -382,6 +382,7 @@ func _run_all() -> void:
 	_test_gamedata_is_what_the_exporter_writes()
 	await _test_a_kill_answered_after_a_portal()
 	await _test_gear_changed_just_before_a_portal()
+	await _test_an_answer_for_somebody_who_left()
 	await _test_measure_every_area()
 	await _test_the_beholders_table()
 	_test_every_minigame_has_a_picture()

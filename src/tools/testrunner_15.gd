@@ -1,6 +1,7 @@
 # testrunner_15.gd - part 15 of the suite (testrunner.gd says how it is
 # split; part 14 passed 280 KB): _test_gamedata_is_what_the_exporter_writes and
-# _test_a_kill_answered_after_a_portal and _test_gear_changed_just_before_a_portal.
+# _test_a_kill_answered_after_a_portal, _test_gear_changed_just_before_a_portal
+# and _test_an_answer_for_somebody_who_left.
 extends "res://src/tools/testrunner_14.gd"
 
 
@@ -201,3 +202,132 @@ func _test_gear_changed_just_before_a_portal() -> void:
 	CharacterData.equip_request = kept_request
 	CharacterData.active_character_index = kept_slot
 	(players[0] as Node).queue_free()
+
+
+# =============================================================================
+# AN ANSWER FOR SOMEBODY WHO LEFT
+# =============================================================================
+# The slot alone (0.194.6, 0.194.7) let one through: log out, and somebody else
+# on the same PC plays THEIR character in the same slot before the answer lands.
+# They were shown the first one's XP, gear and bank. And bank gold moved just
+# before a portal left the old purse in the next area (until 0.194.8).
+func _test_an_answer_for_somebody_who_left() -> void:
+	section("AN ANSWER FOR SOMEBODY WHO LEFT - never shown to the next person, and the bank's follows a portal")
+	var stand_script := GDScript.new()
+	stand_script.source_code = "extends Node2D\nvar xp: int = 0\nvar gold: int = 50\n" \
+		+ "var equipped: Dictionary = {\"weapon\": \"theirs\"}\nvar notices: Array = []\nvar wins: int = 0\n" \
+		+ "func gain_xp(amount: int, _a = null, _b = null) -> void:\n\txp += amount\n" \
+		+ "func show_notice(message: String) -> void:\n\tnotices.append(message)\n" \
+		+ "func note_win(_data: Dictionary) -> void:\n\twins += 1\n"
+	stand_script.reload()
+	var stand_in := func() -> Node2D:
+		var made := Node2D.new()
+		made.set_script(stand_script)
+		made.add_to_group("player")
+		made.add_to_group("endless_chest")
+		add_child(made)
+		return made
+	var kept: Array = [Combat.kill_post, CharacterData.equip_request, CharacterData.bank_gold_request,
+		CharacterData.resync_request, Api.token, Api.reachability_known, Api.server_online, CharacterData.storage,
+		CharacterData.current_username, CharacterData.character_slots, CharacterData.active_character_index,
+		CharacterData.account_data, CharacterData.load_failed, GameState.opening_story_told]
+	CharacterData.storage = null
+	Api.token = "suite"
+
+	# What happens during the wait: "login" - they log out and somebody else is
+	# playing, in the same slot; "portal"; "gap" - a portal, the next area's
+	# player not made yet; "character" - another of the same account's.
+	var during: Array = ["login"]
+	var players: Array = [null]
+	var answer: Array = [{}]
+	var wait := func() -> Dictionary:
+		await get_tree().process_frame
+		(players[0] as Node).free()
+		players[0] = null
+		if during[0] == "login":
+			CharacterData.clear_current_user()
+			CharacterData.set_bank_gold(5)
+		elif during[0] == "character":
+			CharacterData.active_character_index = 1
+		if during[0] != "gap":
+			players[0] = stand_in.call()
+		await get_tree().process_frame
+		return answer[0]
+	Combat.kill_post = func(_path: String, _body: Dictionary, _timeout: float) -> Dictionary:
+		return await wait.call()
+	CharacterData.equip_request = func(_path: String, _body: Dictionary) -> Dictionary:
+		return await wait.call()
+	CharacterData.bank_gold_request = func(_body: Dictionary) -> Dictionary:
+		return await wait.call()
+	# CALLED, NOT AWAITED, as in the two tests above.
+	var ask := func(what: String, about: Callable, data: Dictionary) -> void:
+		if players[0] != null:
+			(players[0] as Node).free()
+		during[0] = what
+		answer[0] = {"ok": true, "status": 200, "data": data}
+		Api.reachability_known = true
+		Api.server_online = true
+		CharacterData.active_character_index = 0
+		CharacterData.character_slots = [{"gold": 50}, null, null, null]
+		CharacterData.account_data = CharacterData.DEFAULT_ACCOUNT_DATA.duplicate(true)
+		CharacterData.set_bank_gold(900)
+		players[0] = stand_in.call()
+		about.call(players[0])
+		await get_tree().create_timer(0.15).timeout
+
+	await ask.call("login", func(p: Node) -> void: Combat.report_kill.call("bushmage", Vector2.ZERO, p),
+		{"enemy_id": "bushmage", "xp_gained": 7, "contents": []})
+	check("a kill's XP is not shown to somebody who logged in during the wait",
+		int(players[0].get("xp")) == 0, players[0].get("xp"))
+	await ask.call("login", func(p: Node) -> void: Combat.report_endless_kill.call("bushmage", p),
+		{"enemy_id": "bushmage", "contents": []})
+	check("  nor a minigame kill's win", int(players[0].get("wins")) == 0, players[0].get("wins"))
+	await ask.call("login", func(p: Node) -> void: CharacterData.equip_item.call(p, "ironsword"),
+		{"equipment": {"weapon": "ironsword"}, "inventory": []})
+	check("  nor gear put on", players[0].get("equipped") == {"weapon": "theirs"}, players[0].get("equipped"))
+	await ask.call("login", func(p: Node) -> void: CharacterData.unequip_slot.call(p, "weapon"),
+		{"equipment": {}, "inventory": [], "unequipped": "ironsword"})
+	check("  nor gear taken off", players[0].get("equipped") == {"weapon": "theirs"}, players[0].get("equipped"))
+	await ask.call("login", func(p: Node) -> void: CharacterData.deposit_gold_to_bank.call(50, p),
+		{"bank_gold": 950, "carried_gold": 0})
+	check("  nor gold banked", CharacterData.get_bank_gold() == 5 and int(players[0].get("gold")) == 50,
+		[CharacterData.get_bank_gold(), players[0].get("gold")])
+	var asked: Array = []
+	CharacterData.resync_request = func(path: String) -> Dictionary:
+		asked.append(path)
+		if path == "/api/account":
+			return await wait.call()
+		return {"ok": true, "status": 200, "data": {"inventory": [], "status": {"gold": 50}}}
+	await ask.call("login", func(_p: Node) -> void: CharacterData.resync_carry.call(),
+		{"bank_gold": 950, "bank_inventory": [{"item_id": "ironsword", "quantity": 1}]})
+	check("  nor the bank asked for again", asked.size() == 2 and CharacterData.get_bank_gold() == 5
+		and CharacterData.get_bank_inventory()[0] == null, [asked, CharacterData.get_bank_gold(), CharacterData.get_bank_inventory()[0]])
+
+	var bank := func(p: Node) -> void: CharacterData.deposit_gold_to_bank.call(50, p)
+	await ask.call("portal", bank, {"bank_gold": 950, "carried_gold": 0})
+	check("gold banked just before a portal leaves the purse in the next area",
+		CharacterData.get_bank_gold() == 950 and int(players[0].get("gold")) == 0,
+		[CharacterData.get_bank_gold(), players[0].get("gold")])
+	await ask.call("gap", bank, {"bank_gold": 950, "carried_gold": 0})
+	check("  and before the next area has made its player, the character it will be made from",
+		int(CharacterData.character_slots[0]["gold"]) == 0, CharacterData.character_slots[0])
+	await ask.call("character", bank, {"bank_gold": 950, "carried_gold": 0})
+	check("  another character of the same account sees the bank they share, and keeps their own purse",
+		CharacterData.get_bank_gold() == 950 and int(players[0].get("gold")) == 50,
+		[CharacterData.get_bank_gold(), players[0].get("gold")])
+
+	(players[0] as Node).free()
+	Combat.kill_post = kept[0]
+	CharacterData.equip_request = kept[1]
+	CharacterData.bank_gold_request = kept[2]
+	CharacterData.resync_request = kept[3]
+	Api.token = kept[4]
+	Api.reachability_known = kept[5]
+	Api.server_online = kept[6]
+	CharacterData.storage = kept[7]
+	CharacterData.current_username = kept[8]
+	CharacterData.character_slots = kept[9]
+	CharacterData.active_character_index = kept[10]
+	CharacterData.account_data = kept[11]
+	CharacterData.load_failed = kept[12]
+	GameState.opening_story_told = kept[13]

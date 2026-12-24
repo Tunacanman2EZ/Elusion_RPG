@@ -150,6 +150,7 @@ func report_kill(enemy_id: String, at_position: Vector2, killer: Node) -> void:
 		return
 
 	var slot: int = CharacterData.active_character_index
+	var login: int = CharacterData.login_number
 	# WHERE THE KILL WAS (0.56.0): see the bag below.
 	var killed_in: Node = get_tree().current_scene if is_inside_tree() else null
 
@@ -185,10 +186,10 @@ func report_kill(enemy_id: String, at_position: Vector2, killer: Node) -> void:
 	# killer was handed over here, and a kill answered after a portal lost its
 	# XP on the bar and its loot bag (_test_a_kill_answered_after_a_portal).
 	#
-	# AND THE SAME CHARACTER (0.194.7): _reward_target() falls back to whoever is
-	# in the world now, and somebody who went back and picked another character
-	# would have been shown this one's reward.
-	if CharacterData.active_character_index != slot:
+	# AND THE SAME CHARACTER (0.194.7) OF THE SAME ACCOUNT (0.194.8):
+	# _reward_target() falls back to whoever is in the world now, and somebody who
+	# picked another character, or logged in, would have been shown this reward.
+	if not CharacterData.still_playing(slot, login):
 		return
 	var target: Node = _reward_target(killer if is_instance_valid(killer) else null)
 
@@ -269,6 +270,7 @@ var _chest_unseen_said_at: int = -CHEST_UNSEEN_SAY_MSEC
 func report_endless_kill(enemy_id: String, killer: Node, game: String = "endless") -> void:
 	if enemy_id == "" or not Api.is_logged_in() or Api.is_known_offline():
 		return
+	var login: int = CharacterData.login_number
 	var body: Dictionary = {"game": game, "slot": CharacterData.active_character_index, "enemy_id": enemy_id}
 	var res: Dictionary = await kill_post.call("/api/minigames/kill", body, KILL_TIMEOUT)
 	# NOT YET IS NOT NO, as report_kill() asks it.
@@ -279,7 +281,7 @@ func report_endless_kill(enemy_id: String, killer: Node, game: String = "endless
 		waited_ms += pause_ms
 		res = await kill_post.call("/api/minigames/kill", body.duplicate(), KILL_TIMEOUT)
 	# The player may be gone by now, as in report_kill().
-	if CharacterData.active_character_index != int(body["slot"]):
+	if not CharacterData.still_playing(int(body["slot"]), login):
 		return
 	var target: Node = _reward_target(killer if is_instance_valid(killer) else null)
 	if _receipt_pending(res):

@@ -531,6 +531,30 @@ that wait and then pass a player on, and the owner's local AI read all eight:
 two were real.
 `_test_gear_changed_just_before_a_portal()`.
 
+### An answer for somebody who left (0.194.8)
+
+The slot was not enough. Log out, and somebody else on the same PC plays their
+own character in the same slot before the answer lands (four seconds for a
+kill, six for the bank, ten for gear): the slot check of 0.194.6 and 0.194.7
+let it through, and they were shown the first one's XP, gear or bank. Api knows
+which token a request went out with, and hands a late answer to its caller all
+the same.
+
+- **`CharacterData.login_number`** goes up in `clear_current_user()`, so at
+  every logout and every login. `still_playing(slot, login)` is the question to
+  ask after a wait, with both as they were before it. `report_kill()`,
+  `report_endless_kill()`, `equip_item()`, `unequip_slot()`,
+  `_move_bank_gold()` and `resync_carry()` ask it. The bank belongs to the
+  account, so there only the login matters.
+- **Bank gold follows a portal.** `_move_bank_gold()` used only the player who
+  asked, so gold banked just before a portal left the old purse in the next
+  area. It uses `_player_now()`, and with no player there yet it writes the
+  purse on the character the next one is made from.
+
+**A new wait in an autoload that shows its answer to a player asks
+`still_playing()` first.** The owner's local AI found the account gap, reading
+every function that waits. `_test_an_answer_for_somebody_who_left()`.
+
 ## Traps on the server side
 
 ### Two requests sent together used to read the same old number
